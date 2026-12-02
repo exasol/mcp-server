@@ -62,17 +62,29 @@ The `describe_*`, `summarize_exasol_table` and `set_exasol_preprocessor` tools n
 
 ### BucketFS Workflow
 
+All BucketFS paths are relative to the base directory configured for the server.
+Use an empty string for the base directory itself; absolute paths and paths with
+`..` that point outside the base directory are rejected. The paths returned by the
+list and find tools are relative to the base directory too, so they can be passed
+to the other BucketFS tools as they are.
+
+The tools that write or delete files don't accept the base directory itself. The
+tools that write files also reject paths with spaces or colons.
+
 ```
-1. list_bucketfs_directories(path="/")
-   → see top-level buckets
+1. list_bucketfs_directories(directory="")
+   → see the top-level directories, e.g. ["models", "config"]
 
-2. list_bucketfs_files(path="/my_bucket/models/")
-   → list model files
+2. list_bucketfs_files(directory="config")
+   → list configuration files, e.g. ["config/settings.json"]
 
-3. read_bucketfs_text_file(path="/my_bucket/config.json")
-   → read a configuration file
+3. read_bucketfs_text_file(path="config/settings.json")
+   → read a file, using a path returned in step 2
 
-4. write_text_to_bucketfs_file(path="/my_bucket/output.txt", content="...")
+4. find_bucketfs_files(keywords=["model", "models"], directory="")
+   → search files in all subdirectories, e.g. ["models/v1/model.pkl"]
+
+5. write_text_to_bucketfs_file(path="output/results.txt", content="...")
    → save results or configuration
 ```
 

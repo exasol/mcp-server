@@ -379,7 +379,7 @@ list_bucketfs_directories
 :Returns:
     - **Type**: ``list``
     - **Data**:
-        subdirectory paths relative to the bucket root or the root path provided in the settings
+        subdirectory paths relative to the base directory, which can be passed to the other BucketFS tools
 
 list_bucketfs_files
 ~~~~~~~~~~~~~~~~~~~
@@ -390,19 +390,20 @@ list_bucketfs_files
 :Returns:
     - **Type**: ``list``
     - **Data**:
-        file paths relative to the bucket root or the root path provided in the settings
+        file paths relative to the base directory, which can be passed to the other BucketFS tools
 
 find_bucketfs_files
 ~~~~~~~~~~~~~~~~~~~
 
 :Description:
-    Finds files in the specified BucketFS directory by looking for the provided keywords in their paths.
-    Files are searched in the given directory and all its descendant subdirectories.
+    Finds files in the specified BucketFS directory by looking for the provided keywords in their paths,
+    relative to the base directory. Files are searched in the given directory and all its descendant
+    subdirectories.
 
 :Returns:
     - **Type**: ``list``
     - **Data**:
-        file paths relative to the bucket root or the root path provided in the settings
+        file paths relative to the base directory, which can be passed to the other BucketFS tools
 
 read_bucketfs_text_file
 ~~~~~~~~~~~~~~~~~~~~~~~
