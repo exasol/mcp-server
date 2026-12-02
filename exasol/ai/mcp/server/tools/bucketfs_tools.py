@@ -8,6 +8,7 @@ from enum import (
     Enum,
     auto,
 )
+from pathlib import PurePosixPath
 from typing import Annotated
 
 import exasol.bucketfs as bfs
@@ -44,7 +45,7 @@ class PathStatus(Enum):
     DirExists = auto()
 
 
-PATH_FIELD = "FULL_PATH"
+PATH_FIELD = "PATH"
 
 PATH_WARNINGS = {
     PathStatus.Vacant: "There is no file or directory at the chosen path.",
@@ -234,11 +235,27 @@ class BucketFsTools:
         """
         return self.bfs_location.joinpath(normalize_path(path, allow_base_dir))
 
+    def _get_rel_path(self, abs_path: bfs.path.PathLike) -> str:
+        """
+        The opposite of ``_get_abs_path``. Returns the path relative to the base
+        directory, in the form the tools accept as input.
+
+        The paths are compared as POSIX paths, rather than with
+        ``PathLike.relative_to``, which returns a path in the native format of the
+        client OS. On Windows, that would turn a backslash, which is a regular
+        character in a BucketFS name, into a separator.
+        """
+        return (
+            PurePosixPath(str(abs_path)).relative_to(str(self.bfs_location)).as_posix()
+        )
+
     def _list_items(
         self, directory: str, item_filter: Callable[[bfs.path.PathLike], bool]
     ) -> list[str]:
         abs_dir = self._get_abs_path(directory)
-        return [str(pth) for pth in abs_dir.iterdir() if item_filter(pth)]
+        return [
+            self._get_rel_path(pth) for pth in abs_dir.iterdir() if item_filter(pth)
+        ]
 
     def _get_path_status(self, path: str) -> PathStatus:
         # The path must stay within the base directory, and, since the status is
@@ -401,15 +418,15 @@ class BucketFsTools:
 
     def list_directories(self, directory: OptionalDirectoryArg) -> list[str]:
         """
-        Lists subdirectories at the given directory. The directory path is relative
-        to the base directory.
+        Lists subdirectories at the given directory. The directory path, as well as
+        the returned paths, are relative to the base directory.
         """
         return self._list_items(directory, lambda pth: pth.is_dir())
 
     def list_files(self, directory: OptionalDirectoryArg) -> list[str]:
         """
-        Lists files at the given directory. The directory path is relative to the
-        base directory.
+        Lists files at the given directory. The directory path, as well as the
+        returned paths, are relative to the base directory.
         """
         return self._list_items(directory, lambda pth: pth.is_file())
 
@@ -428,11 +445,12 @@ class BucketFsTools:
     ) -> list[str]:
         """
         Performs a keyword search of files at the given directory and all its descendant
-        subdirectories. The path is relative to the base directory.
+        subdirectories. The directory path, as well as the returned paths, are
+        relative to the base directory.
         """
         abs_dir = self._get_abs_path(directory)
         content = [
-            {PATH_FIELD: str(dir_path.joinpath(file_name))}
+            {PATH_FIELD: self._get_rel_path(dir_path.joinpath(file_name))}
             for dir_path, dir_names, file_names in abs_dir.walk()
             for file_name in file_names
         ]

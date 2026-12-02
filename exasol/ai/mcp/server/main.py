@@ -209,7 +209,10 @@ def _register_list_directories(mcp_server: ExasolMCPServer) -> None:
         mcp_server.tool(
             mcp_server.bucketfs_tools.list_directories,
             name="list_bucketfs_directories",
-            description="Returns subdirectories of a specified directory.",
+            description=(
+                "Returns subdirectories of a specified directory. "
+                "The returned paths are relative to the base directory."
+            ),
             annotations=ToolAnnotations(read_only_hint=True),
         )
 
@@ -219,7 +222,10 @@ def _register_list_files(mcp_server: ExasolMCPServer) -> None:
         mcp_server.tool(
             mcp_server.bucketfs_tools.list_files,
             name="list_bucketfs_files",
-            description="Returns files in a specified directory.",
+            description=(
+                "Returns files in a specified directory. "
+                "The returned paths are relative to the base directory."
+            ),
             annotations=ToolAnnotations(read_only_hint=True),
         )
 
@@ -231,7 +237,8 @@ def _register_find_files(mcp_server: ExasolMCPServer) -> None:
             name="find_bucketfs_files",
             description=(
                 "Performs a keyword search of files in a specified directory "
-                "and all descendant subdirectories."
+                "and all descendant subdirectories. The returned paths are "
+                "relative to the base directory."
             ),
             annotations=ToolAnnotations(read_only_hint=True),
         )

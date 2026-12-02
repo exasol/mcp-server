@@ -371,6 +371,56 @@ def test_find_files(bucketfs_location, bfs_data, path) -> None:
     assert result_json == expected_json
 
 
+def _get_all_files(node: ExaBfsDir, path: str = "") -> dict[str, ExaBfsFile]:
+    """
+    Returns all files under the given directory, keyed by their paths relative to it.
+    """
+    files: dict[str, ExaBfsFile] = {}
+    for item in node.items:
+        item_path = f"{path}/{item.name}" if path else item.name
+        if isinstance(item, ExaBfsFile):
+            files[item_path] = item
+        elif isinstance(item, ExaBfsDir):
+            files.update(_get_all_files(item, item_path))
+    return files
+
+
+@pytest.mark.parametrize("base_dir", ["Species", "/Species"])
+def test_list_and_find_with_base_dir(bucketfs_location, bfs_data, base_dir) -> None:
+    """
+    With a non-empty base directory, the list and find tools return paths relative
+    to the base directory, which can be passed back to the tools.
+    """
+    base_location = bucketfs_location.joinpath(base_dir)
+    all_files = _get_all_files(bfs_data)
+
+    def read_and_check(file_path: str) -> None:
+        result = _run_tool(base_location, "read_bucketfs_text_file", path=file_path)
+        expected = str(all_files[file_path].content, encoding="utf-8")
+        assert get_result_content(result) == expected
+
+    # Walk the whole tree, using only the paths returned by the list tools.
+    dirs_to_visit = [""]
+    listed_files: list[str] = []
+    while dirs_to_visit:
+        directory = dirs_to_visit.pop()
+        result = _run_tool(
+            base_location, "list_bucketfs_directories", directory=directory
+        )
+        dirs_to_visit.extend(get_result_json(result) if result.content else [])
+        result = _run_tool(base_location, "list_bucketfs_files", directory=directory)
+        listed_files.extend(get_result_json(result) if result.content else [])
+    assert sorted(listed_files) == sorted(all_files)
+    for file_path in listed_files:
+        read_and_check(file_path)
+
+    result = _run_tool(base_location, "find_bucketfs_files", keywords=["cat"])
+    found_files = sorted(get_result_json(result))
+    assert found_files == ["Carnivores/Cat/Bobcat", "Carnivores/Cat/Cougar"]
+    for file_path in found_files:
+        read_and_check(file_path)
+
+
 def test_read_file(bucketfs_location, bfs_data) -> None:
     file_path = "Species/Rodents/Squirrel/Eastern_Gray_Squirrel"
     item = next(iter(bfs_data.find_descendants(["Eastern_Gray_Squirrel"]).values()))
