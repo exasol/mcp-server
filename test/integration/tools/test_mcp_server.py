@@ -1206,6 +1206,27 @@ def test_summarize_table(
         assert len(sample) <= 10
 
 
+def test_summarize_system_table_ignores_case(pyexasol_connection) -> None:
+    """
+    The names of the system tables are matched ignoring the case.
+    """
+    config = McpServerSettings(
+        columns=MetaSettings(enable=True), enable_summarize_table=True
+    )
+    result = run_tool(
+        pyexasol_connection,
+        config,
+        "summarize_exasol_table",
+        schema_name="SYS",
+        table_name="exa_sql_types",
+        sample_size=1,
+        top_values=1,
+    )
+    result_json = get_result_json(result)
+    assert result_json[NAME_FIELD] == "EXA_SQL_TYPES"
+    assert result_json["row_count"] > 0
+
+
 def test_summarize_table_disabled(pyexasol_connection) -> None:
     """
     Test that `summarize_exasol_table` is not registered when disabled.
