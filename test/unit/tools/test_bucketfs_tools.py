@@ -328,3 +328,72 @@ def test_delete_directory_no_elicitation(bfs_tools, bucket_dir) -> None:
     asyncio.run(bfs_tools.delete_directory("a", MagicMock()))
     assert not (bucket_dir / "root" / "a" / "inside.txt").exists()
     _assert_outside_intact(bucket_dir)
+
+
+@pytest.fixture
+def nested_bfs_tools(bucket_dir) -> BucketFsTools:
+    """
+    Tools with a nested base directory, root/a, and some content in it:
+    root/a/inside.txt, root/a/b/nested.txt.
+    """
+    (bucket_dir / "root" / "a" / "b").mkdir()
+    (bucket_dir / "root" / "a" / "b" / "nested.txt").write_text("NESTED")
+    bucket_root = bfs.path.build_path(backend="mounted", base_path=str(bucket_dir))
+    config = McpServerSettings(enable_write_bucketfs=True, disable_elicitation=True)
+    return BucketFsTools(bucket_root.joinpath("root/a"), config)
+
+
+@pytest.mark.parametrize(
+    ["directory", "expected_dirs", "expected_files"],
+    [
+        ("", ["b"], ["inside.txt"]),
+        ("b", [], ["b/nested.txt"]),
+        ("b/../b/", [], ["b/nested.txt"]),
+    ],
+)
+def test_list_relative_paths(
+    nested_bfs_tools, directory, expected_dirs, expected_files
+) -> None:
+    assert nested_bfs_tools.list_directories(directory) == expected_dirs
+    assert nested_bfs_tools.list_files(directory) == expected_files
+
+
+@pytest.mark.parametrize(
+    ["keyword", "directory", "expected_files"],
+    [
+        ("inside", "", ["inside.txt"]),
+        ("nested", "", ["b/nested.txt"]),
+        ("nested", "b", ["b/nested.txt"]),
+    ],
+)
+def test_find_files_relative_paths(
+    nested_bfs_tools, keyword, directory, expected_files
+) -> None:
+    assert nested_bfs_tools.find_files([keyword], directory) == expected_files
+
+
+def test_find_files_ignores_base_dir_name(nested_bfs_tools) -> None:
+    """
+    The keywords are searched in the path relative to the base directory, so the
+    name of the base directory itself doesn't match.
+    """
+    assert nested_bfs_tools.find_files(["root"], "") == []
+
+
+def test_list_and_find_paths_can_be_reused(nested_bfs_tools) -> None:
+    """
+    Every path returned by the list and find tools can be passed back to the tools.
+    """
+    for dir_path in nested_bfs_tools.list_directories(""):
+        for file_path in nested_bfs_tools.list_files(dir_path):
+            assert nested_bfs_tools.read_file(file_path) == "NESTED"
+    for file_path in nested_bfs_tools.find_files(["nested"], ""):
+        assert nested_bfs_tools.read_file(file_path) == "NESTED"
+
+
+@pytest.mark.parametrize("base_dir", ["", ".", "root/", "/root", "/"])
+def test_get_rel_path(bucket_dir, base_dir) -> None:
+    bucket_root = bfs.path.build_path(backend="mounted", base_path=str(bucket_dir))
+    tools = BucketFsTools(bucket_root.joinpath(base_dir), McpServerSettings())
+    abs_path = tools._get_abs_path("x/y.txt")
+    assert tools._get_rel_path(abs_path) == "x/y.txt"
