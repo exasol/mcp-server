@@ -580,19 +580,36 @@ def test_describe_tables_batch_duplicate_name_in_request():
     assert [t.name for t in result] == ["T1", "T1"]
 
 
-def test_describe_tables_batch_preserves_stored_casing():
+@pytest.mark.parametrize("case_sensitive", [True, False])
+def test_describe_tables_batch_keeps_case_variants_apart(case_sensitive):
+    """
+    Tables whose names differ only in case are described separately, each with its
+    own columns, regardless of the `case_sensitive` setting.
+    """
     connection = _mock_connection()
     statement = connection.execute_query.return_value
     statement.fetchall.side_effect = [
-        [{"schema": "MY_SCHEMA", "name": "T1", "comment": None}],
-        [_column_row("T1")],
+        [
+            {"schema": "MY_SCHEMA", "name": "t1", "comment": None},
+            {"schema": "MY_SCHEMA", "name": "T1", "comment": None},
+        ],
+        [_column_row("t1", "lower_col"), _column_row("T1", "UPPER_COL")],
         [],
     ]
     server = ExasolMCPServer(
-        connection=connection, config=McpServerSettings(case_sensitive=False)
+        connection=connection, config=McpServerSettings(case_sensitive=case_sensitive)
     )
-    result = server.describe_tables("MY_SCHEMA", ["t1"])
-    assert [t.name for t in result] == ["T1"]
+    result = server.describe_tables("MY_SCHEMA", ["T1", "t1"])
+    assert [(t.name, [c.name for c in t.columns]) for t in result] == [
+        ("T1", ["UPPER_COL"]),
+        ("t1", ["lower_col"]),
+    ]
+
+
+def test_describe_tables_batch_requires_exact_name():
+    server, _ = _make_table_batch_server([], [], [])
+    with pytest.raises(ValueError, match="MY_SCHEMA.t1 not found"):
+        server.describe_tables("MY_SCHEMA", ["t1"])
 
 
 def test_describe_system_table_returns_single_object():
@@ -617,6 +634,35 @@ def test_describe_statistics_table_returns_single_object():
     assert isinstance(result, DBTable)
     assert result.schema == "EXA_STATISTICS"
     assert result.name == "EXA_DBA_SESSIONS"
+
+
+@pytest.mark.parametrize("schema_name", ["SYS", "EXA_STATISTICS"])
+def test_describe_tables_system_table_name_ignores_case(schema_name):
+    # System tables can't have case variants, so their names are matched
+    # ignoring the case.
+    meta_rows = [{"schema": schema_name, "name": "EXA_TABLE", "comment": None}]
+    column_rows = [_column_row("EXA_TABLE")]
+    server, connection = _make_table_batch_server(meta_rows, column_rows, None)
+    result = server.describe_tables(schema_name, ["exa_table"])
+    assert [t.name for t in result] == ["EXA_TABLE"]
+    queries = [call.args[0] for call in connection.execute_query.call_args_list]
+    assert all("'EXA_TABLE'" in query for query in queries)
+
+
+def test_describe_system_table_not_found_names_requested_table():
+    server, _ = _make_table_batch_server([], [], None)
+    with pytest.raises(ValueError, match="SYS.exa_missing not found"):
+        server.describe_system_table("exa_missing")
+
+
+def test_describe_tables_lowercase_sys_is_user_schema():
+    # A user schema can be named "sys"; it is not mistaken for the system schema.
+    meta_rows = [{"schema": "sys", "name": "t1", "comment": None}]
+    column_rows = [_column_row("t1")]
+    server, connection = _make_table_batch_server(meta_rows, column_rows, [])
+    result = server.describe_tables("sys", ["t1"])
+    assert [t.name for t in result] == ["t1"]
+    assert "EXA_SYSCAT" not in connection.execute_query.call_args_list[0].args[0]
 
 
 def test_describe_system_table_not_found_raises():
