@@ -118,3 +118,39 @@ def test_recovery_from_failing_preprocessor(
 
     result = asyncio.run(run_tools())
     assert not result.is_error
+
+
+def _profile_status(db_connection: DbConnection) -> str:
+    return db_connection.execute_query(
+        "SELECT SESSION_VALUE FROM SYS.EXA_PARAMETERS WHERE PARAMETER_NAME = 'PROFILE'",
+        snapshot=False,
+        fetch=fetchval,
+    )
+
+
+@pytest.mark.parametrize(
+    ("query", "fails"), [("SELECT * FROM NO_SUCH_TABLE", True), ("SELECT 1", False)]
+)
+def test_profile_off_after_profile_query(db_connection, query, fails) -> None:
+    """
+    Tests that a profile query, whether it succeeds or fails in the database,
+    doesn't leave profiling on in the pooled session. See GitHub issue #373.
+    """
+    config = McpServerSettings(enable_query_profiling=True)
+    exa_server = create_mcp_server(db_connection, config)
+    session_before = _current_session(db_connection)
+    assert _profile_status(db_connection) == "OFF"
+
+    async def run_tools():
+        async with Client(exa_server) as client:
+            result = await client.call_tool(
+                "profile_exasol_query", {"query": query}, raise_on_error=False
+            )
+            assert result.is_error == fails
+
+    try:
+        asyncio.run(run_tools())
+        assert _current_session(db_connection) == session_before
+        assert _profile_status(db_connection) == "OFF"
+    finally:
+        db_connection.execute_query("ALTER SESSION SET PROFILE = 'OFF'", snapshot=False)

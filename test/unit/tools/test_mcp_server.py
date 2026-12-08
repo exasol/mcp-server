@@ -1,6 +1,7 @@
 from textwrap import dedent
 from unittest.mock import (
     MagicMock,
+    call,
     patch,
 )
 
@@ -9,6 +10,7 @@ import sqlglot.expressions as exp
 
 from exasol.ai.mcp.server.setup.server_settings import McpServerSettings
 from exasol.ai.mcp.server.tools.mcp_server import (
+    _PROFILE_OFF,
     MULTIPLE_STATEMENTS_MESSAGE,
     NOT_SELECT_QUERY_MESSAGE,
     UNPARSABLE_QUERY_MESSAGE,
@@ -1105,11 +1107,15 @@ def _make_profile_server(profile_already_on: bool):
     return server, connection
 
 
+def _profile_calls(connection) -> list[str | list[str]]:
+    """Returns the queries passed to execute_query after the status check."""
+    return [c.args[0] for c in connection.execute_query.call_args_list[1:]]
+
+
 def test_profile_query_enables_and_disables_profiling_when_off():
     server, connection = _make_profile_server(profile_already_on=False)
     server.profile_query("SELECT 1")
-    calls = [str(c) for c in connection.execute_query.call_args_list]
-    statements = connection.execute_query.call_args_list[-1][0][0]
+    (statements,) = _profile_calls(connection)
     assert statements[0] == "ALTER SESSION SET PROFILE = 'ON'"
     assert statements[-2] == "ALTER SESSION SET PROFILE = 'OFF'"
 
@@ -1117,9 +1123,54 @@ def test_profile_query_enables_and_disables_profiling_when_off():
 def test_profile_query_skips_profile_toggle_when_already_on():
     server, connection = _make_profile_server(profile_already_on=True)
     server.profile_query("SELECT 1")
-    statements = connection.execute_query.call_args_list[-1][0][0]
+    (statements,) = _profile_calls(connection)
     assert "ALTER SESSION SET PROFILE = 'ON'" not in statements
     assert "ALTER SESSION SET PROFILE = 'OFF'" not in statements
+
+
+def _fail_profile_statements(connection, off_error: Exception | None = None) -> None:
+    """
+    Makes the call with the profile statements fail, and optionally the call
+    turning profiling off.
+    """
+    execute_mock = connection.execute_query.side_effect
+
+    def execute_query(query, **kwargs):
+        if isinstance(query, list):
+            raise RuntimeError("query failed")
+        if query == _PROFILE_OFF and off_error is not None:
+            raise off_error
+        return execute_mock(query, **kwargs)
+
+    connection.execute_query.side_effect = execute_query
+
+
+def test_profile_query_disables_profiling_on_query_error():
+    server, connection = _make_profile_server(profile_already_on=False)
+    _fail_profile_statements(connection)
+    with pytest.raises(RuntimeError, match="query failed"):
+        server.profile_query("SELECT 1")
+    assert connection.execute_query.call_args_list[-1] == call(
+        _PROFILE_OFF, snapshot=False
+    )
+
+
+def test_profile_query_keeps_profiling_on_query_error_when_already_on():
+    server, connection = _make_profile_server(profile_already_on=True)
+    _fail_profile_statements(connection)
+    with pytest.raises(RuntimeError, match="query failed"):
+        server.profile_query("SELECT 1")
+    assert len(_profile_calls(connection)) == 1
+
+
+def test_profile_query_off_error_does_not_mask_query_error():
+    server, connection = _make_profile_server(profile_already_on=False)
+    _fail_profile_statements(connection, off_error=ValueError("off failed"))
+    with pytest.raises(RuntimeError, match="query failed"):
+        server.profile_query("SELECT 1")
+    assert connection.execute_query.call_args_list[-1] == call(
+        _PROFILE_OFF, snapshot=False
+    )
 
 
 def test_build_list_preprocessors_query():
