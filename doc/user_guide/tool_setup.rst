@@ -348,6 +348,10 @@ case, but to use the found text you need to spell it exactly as it was found. In
 query, the usual SQL rules apply: an unquoted identifier is converted to upper case, a
 quoted identifier must have the exact case.
 
+The tools make one exception: they match the names of the tables in the system schemas
+``SYS`` and ``EXA_STATISTICS`` ignoring the case. These names are all upper case, so they
+can't be mixed up.
+
 .. _add-server-configuration-to-mcp-client-configuration:
 
 Add the server configuration to the MCP Client configuration

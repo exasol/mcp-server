@@ -126,14 +126,18 @@ TableNameArg = Annotated[
     Field(
         description="Name of the table or view. "
         + _EXACT_NAME_HINT.format(tools=_LIST_OR_FIND_TOOLS)
+        + " Only in the system schemas SYS and EXA_STATISTICS, the case of the "
+        "table name doesn't matter."
     ),
 ]
 
 SystemTableNameArg = Annotated[
     str,
     Field(
-        description="Name of the table or view. "
-        + _EXACT_NAME_HINT.format(tools="list tool")
+        description=(
+            "Name of the table or view, as returned by the list tool. "
+            "The case doesn't matter."
+        )
     ),
 ]
 
@@ -143,7 +147,8 @@ TableNamesArg = Annotated[
         description=(
             "Names of the tables and/or views to describe. Pass every table or "
             "view you need in a single call instead of calling this tool once "
-            "per name. " + _EXACT_NAMES_HINT
+            "per name. " + _EXACT_NAMES_HINT + " Only in the system schemas SYS "
+            "and EXA_STATISTICS, the case of the table names doesn't matter."
         )
     ),
 ]
@@ -596,6 +601,17 @@ def _build_set_preprocessor_query(schema_name: str, script_name: str) -> str:
     )
 
 
+def _db_table_name(schema_name: str, table_name: str) -> str:
+    """
+    Returns the name of the table as stored in the database. A name is normally
+    used exactly as given. The exception are the system tables: their names are all
+    upper case and can't have case variants, so they are matched ignoring the case.
+    The schema name itself is matched exactly, since a user schema can be named
+    e.g. "sys".
+    """
+    return table_name.upper() if is_system_schema(schema_name) else table_name
+
+
 class ExasolMCPServer(FastMCP):
     """
     An Exasol MCP server based on FastMCP.
@@ -788,6 +804,10 @@ class ExasolMCPServer(FastMCP):
         if not self.config.columns.enable:
             raise RuntimeError("The column listing is disabled.")
 
+        requested_names = table_names
+        table_names = [
+            _db_table_name(schema_name, table_name) for table_name in requested_names
+        ]
         system_table = is_system_schema(schema_name)
         if system_table:
             meta_query = self.meta_query.get_system_tables(schema_name, table_names)
@@ -803,11 +823,11 @@ class ExasolMCPServer(FastMCP):
 
         results: list[DBTable] = []
         errors: list[str] = []
-        for table_name in table_names:
+        for requested_name, table_name in zip(requested_names, table_names):
             meta = meta_by_name.get(table_name)
             if meta is None:
                 errors.append(
-                    f"The table or view {schema_name}.{table_name} not found."
+                    f"The table or view {schema_name}.{requested_name} not found."
                 )
                 continue
             # A table or view in Exasol always has at least one column, so an
@@ -817,7 +837,7 @@ class ExasolMCPServer(FastMCP):
             if not columns:
                 errors.append(
                     f"Failed to retrieve columns for the table or view "
-                    f"{schema_name}.{table_name}."
+                    f"{schema_name}.{requested_name}."
                 )
                 continue
             results.append(
@@ -836,10 +856,11 @@ class ExasolMCPServer(FastMCP):
         return results
 
     def _get_table_comment(self, schema_name: str, table_name: str) -> str | None:
+        db_table_name = _db_table_name(schema_name, table_name)
         if is_system_schema(schema_name):
-            query = self.meta_query.get_system_tables(schema_name, [table_name])
+            query = self.meta_query.get_system_tables(schema_name, [db_table_name])
         else:
-            query = self.meta_query.describe_table(schema_name, [table_name])
+            query = self.meta_query.describe_table(schema_name, [db_table_name])
         table_meta = self._execute_meta_query(query, QualifiedDBObject)
         if not table_meta:
             raise ValueError(f"The table or view {schema_name}.{table_name} not found.")
@@ -864,10 +885,13 @@ class ExasolMCPServer(FastMCP):
     ) -> tuple[str | None, int, list[DBColumnSummary], list[dict[str, Any]]]:
         if not self.config.enable_summarize_table:
             raise RuntimeError("The table summarization is disabled.")
-        columns = self._fetch_columns(schema_name, [table_name]).get(table_name, [])
+        db_table_name = _db_table_name(schema_name, table_name)
+        columns = self._fetch_columns(schema_name, [db_table_name]).get(
+            db_table_name, []
+        )
         comment = self._get_table_comment(schema_name, table_name)
         table_ref = exp.Table(
-            this=exp.Identifier(this=table_name, quoted=True),
+            this=exp.Identifier(this=db_table_name, quoted=True),
             db=exp.Identifier(this=schema_name, quoted=True),
         )
         stats_row = self.connection.execute_query(
@@ -901,7 +925,7 @@ class ExasolMCPServer(FastMCP):
         )
         return DBTableSummary(
             schema=schema_name,
-            name=table_name,
+            name=_db_table_name(schema_name, table_name),
             comment=comment,
             row_count=row_count,
             columns=column_summaries,
@@ -921,7 +945,7 @@ class ExasolMCPServer(FastMCP):
         sample_columns = [c.name for c in column_summaries]
         return DBTableSummaryTabular(
             schema=schema_name,
-            name=table_name,
+            name=_db_table_name(schema_name, table_name),
             comment=comment,
             row_count=row_count,
             columns=column_summaries,

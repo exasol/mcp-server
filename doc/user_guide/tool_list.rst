@@ -175,7 +175,8 @@ describe_exasol_tables_and_views
 
 :Parameters:
     - ``schema_name``: exact, case-sensitive name of the schema containing the tables and/or views
-    - ``table_names``: list of exact, case-sensitive table and/or view names to describe
+    - ``table_names``: list of exact, case-sensitive table and/or view names to describe;
+      only in the system schemas ``SYS`` and ``EXA_STATISTICS`` the case doesn't matter
 
 :Returns:
     - **Type**: ``list``
@@ -215,7 +216,8 @@ summarize_exasol_table
 
 :Parameters:
     - ``schema_name``: exact, case-sensitive name of the schema
-    - ``table_name``: exact, case-sensitive name of the table or view
+    - ``table_name``: exact, case-sensitive name of the table or view; only in the system
+      schemas ``SYS`` and ``EXA_STATISTICS`` the case doesn't matter
     - ``sample_size`` *(optional, default 10)*: number of sample rows to include, between 1 and 100
     - ``top_values`` *(optional, default 5)*: number of most common distinct values to return per column, between 1 and 100
 
@@ -498,7 +500,7 @@ describe_exasol_system_table
     Can be hidden globally via ``enable_dialect_tools`` in the settings (see :doc:`tool_setup`).
 
 :Parameters:
-    - ``table_name``: exact, case-sensitive name of the system table, as returned by ``list_exasol_system_tables``
+    - ``table_name``: name of the system table, as returned by ``list_exasol_system_tables``; the case doesn't matter
 
 :Returns:
     - **Type**: ``dict``
@@ -527,7 +529,7 @@ describe_exasol_statistics_table
     Can be hidden globally via ``enable_dialect_tools`` in the settings (see :doc:`tool_setup`).
 
 :Parameters:
-    - ``table_name``: exact, case-sensitive name of the statistics table, as returned by ``list_exasol_statistics_tables``
+    - ``table_name``: name of the statistics table, as returned by ``list_exasol_statistics_tables``; the case doesn't matter
 
 :Returns:
     - **Type**: ``dict``

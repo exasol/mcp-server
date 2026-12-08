@@ -636,6 +636,35 @@ def test_describe_statistics_table_returns_single_object():
     assert result.name == "EXA_DBA_SESSIONS"
 
 
+@pytest.mark.parametrize("schema_name", ["SYS", "EXA_STATISTICS"])
+def test_describe_tables_system_table_name_ignores_case(schema_name):
+    # System tables can't have case variants, so their names are matched
+    # ignoring the case.
+    meta_rows = [{"schema": schema_name, "name": "EXA_TABLE", "comment": None}]
+    column_rows = [_column_row("EXA_TABLE")]
+    server, connection = _make_table_batch_server(meta_rows, column_rows, None)
+    result = server.describe_tables(schema_name, ["exa_table"])
+    assert [t.name for t in result] == ["EXA_TABLE"]
+    queries = [call.args[0] for call in connection.execute_query.call_args_list]
+    assert all("'EXA_TABLE'" in query for query in queries)
+
+
+def test_describe_system_table_not_found_names_requested_table():
+    server, _ = _make_table_batch_server([], [], None)
+    with pytest.raises(ValueError, match="SYS.exa_missing not found"):
+        server.describe_system_table("exa_missing")
+
+
+def test_describe_tables_lowercase_sys_is_user_schema():
+    # A user schema can be named "sys"; it is not mistaken for the system schema.
+    meta_rows = [{"schema": "sys", "name": "t1", "comment": None}]
+    column_rows = [_column_row("t1")]
+    server, connection = _make_table_batch_server(meta_rows, column_rows, [])
+    result = server.describe_tables("sys", ["t1"])
+    assert [t.name for t in result] == ["t1"]
+    assert "EXA_SYSCAT" not in connection.execute_query.call_args_list[0].args[0]
+
+
 def test_describe_system_table_not_found_raises():
     server, _ = _make_table_batch_server([], [], None)
     with pytest.raises(ValueError, match="SYS.MISSING not found"):

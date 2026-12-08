@@ -3,7 +3,8 @@
 ## Summary
 
 The tools that describe or summarize a specific database object now require its exact,
-case-sensitive name. The `case_sensitive` setting affects only the list and find tools.
+case-sensitive name, except for the system tables. The `case_sensitive` setting affects
+only the list and find tools.
 
 ## Bug Fixes
 
