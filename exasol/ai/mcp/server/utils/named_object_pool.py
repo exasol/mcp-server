@@ -20,6 +20,8 @@ class NamedObjectPool(Generic[T]):
     An object should not be shared between multiple threads. However, the class itself
     cannot enforce this. The consumer is supposed to return the object to the pool only
     when it has completely done with it.
+
+    A pool with zero capacity keeps nothing: a checked-in object is cleaned up at once.
     """
 
     def __init__(self, capacity: int, cleanup: Callable[[T], None] | None = None):
@@ -47,6 +49,10 @@ class NamedObjectPool(Generic[T]):
             if name in self._available:
                 obj1 = self._available.pop(name)
                 self._cleanup(obj1)
+            if self.capacity <= 0:
+                # No pooling: discard the object right away.
+                self._cleanup(obj)
+                return
             while len(self._available) >= self.capacity:
                 _, obj1 = self._available.popitem(last=False)
                 self._cleanup(obj1)

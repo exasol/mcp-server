@@ -10,3 +10,5 @@ only the list and find tools.
 
 * #364: Fixed the `describe_*` tools merging objects whose names differ only in case, by matching the names exactly when retrieving a specific object
 * #373: Fixed a failed `profile_exasol_query` leaving profiling on in the pooled session
+* #375: Fixed empty configuration env vars crashing the server with a `StopIteration`, and made the server refuse to start when an auth env var is invalid or conflicts with its legacy name
+* #377: Fixed `EXA_POOL_SIZE=0` breaking every query and leaking database sessions

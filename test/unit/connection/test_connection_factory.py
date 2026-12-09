@@ -33,6 +33,7 @@ from exasol.ai.mcp.server.connection.connection_factory import (
     ENV_LOG_HTTP_HEADERS,
     ENV_NO_AUTH_PASSWORD,
     ENV_PASSWORD,
+    ENV_POOL_SIZE,
     ENV_REFRESH_TOKEN,
     ENV_SAAS_ACCOUNT_ID,
     ENV_SAAS_DATABASE_ID,
@@ -300,6 +301,15 @@ def test_optional_bool_from_env(e_vars, expected) -> None:
     for e_var in e_vars:
         env = {} if e_var is None else {"name": e_var}
         assert optional_bool_from_env(env, "name") == expected
+
+
+@pytest.mark.parametrize("value", ["", "  "], ids=["empty", "blank"])
+def test_optional_bool_from_env_empty(value) -> None:
+    assert optional_bool_from_env({"name": value}, "name") is None
+
+
+def test_get_ssl_options_empty_cert_validation() -> None:
+    assert get_ssl_options({ENV_SSL_CERT_VALIDATION: ""}) == {}
 
 
 def test_optional_bool_from_env_error() -> None:
@@ -601,6 +611,58 @@ def test_get_connection_factory_query_error_keeps_connection(mock_connect) -> No
     with factory():
         pass
     assert mock_connect.call_count == 1
+
+
+@pytest.mark.parametrize("pool_size", ["0", " 0 ", 0])
+def test_get_connection_factory_no_pooling(mock_connect, pool_size) -> None:
+    """
+    With the pool size 0, each connection is closed after use, and a new one is
+    opened for the next call.
+    """
+    env = {
+        ENV_DSN: "my.db.dsn",
+        ENV_USER: "my_user_name",
+        ENV_PASSWORD: "secret",
+        ENV_POOL_SIZE: pool_size,
+    }
+    factory = get_connection_factory(env)
+    connection = mock_connect.return_value
+    connection.is_closed = False
+    with factory():
+        pass
+    connection.close.assert_called_once()
+    with factory():
+        pass
+    assert mock_connect.call_count == 2
+
+
+@pytest.mark.parametrize("pool_size", ["", "  "], ids=["empty", "blank"])
+def test_get_connection_factory_empty_pool_size(mock_connect, pool_size) -> None:
+    """An empty pool size means the default size."""
+    env = {
+        ENV_DSN: "my.db.dsn",
+        ENV_USER: "my_user_name",
+        ENV_PASSWORD: "secret",
+        ENV_POOL_SIZE: pool_size,
+    }
+    factory = get_connection_factory(env)
+    connection = mock_connect.return_value
+    connection.is_closed = False
+    with factory():
+        pass
+    connection.close.assert_not_called()
+
+
+@pytest.mark.parametrize("pool_size", ["-1", "abc", "--1", "1.5"])
+def test_get_connection_factory_invalid_pool_size(pool_size) -> None:
+    env = {
+        ENV_DSN: "my.db.dsn",
+        ENV_USER: "my_user_name",
+        ENV_PASSWORD: "secret",
+        ENV_POOL_SIZE: pool_size,
+    }
+    with pytest.raises(ValueError, match=ENV_POOL_SIZE):
+        get_connection_factory(env)
 
 
 def test_get_connection_factory_query_error_closed_connection(mock_connect) -> None:
