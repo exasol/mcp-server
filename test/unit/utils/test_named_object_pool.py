@@ -78,3 +78,14 @@ def test_named_object_pool_cleanup_error():
     pool.checkin("b", obj_b)
     assert pool.checkout("a") is None
     assert pool.checkout("b") is obj_b
+
+
+def test_named_object_pool_zero_capacity():
+    pool: NamedObjectPool[SimpleTestClass] = NamedObjectPool(
+        capacity=0, cleanup=lambda o: o.cleanup()
+    )
+    obj = SimpleTestClass(1)
+    pool.checkin("a", obj)
+    # Nothing is kept: the object is cleaned up straight away.
+    assert obj.state < 0
+    assert pool.checkout("a") is None

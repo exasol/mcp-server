@@ -85,6 +85,10 @@ also accepted for backward compatibility with existing deployments:
 | ``fastmcp.server.auth.providers.workos.AuthKitProvider``         | ``FASTMCP_SERVER_AUTH_AUTHKITPROVIDER_`` |
 +------------------------------------------------------------------+------------------------------------------+
 
+If a parameter is set under both the current and the legacy name, the two values must
+be the same. Otherwise, the server doesn't start. Nor does it start if a parameter has
+an invalid value, e.g. an empty value for a boolean or integer parameter.
+
 Note that ``FASTMCP_SERVER_AUTH`` should always be set to the full module path of the
 provider's class. The generic providers described below still use the Exasol-specific
 ``EXA_AUTH_*`` environment variables.
