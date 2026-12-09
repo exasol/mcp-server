@@ -1,6 +1,5 @@
 import re
 from collections.abc import Callable
-from contextlib import suppress
 from functools import cache
 from typing import (
     Annotated,
@@ -1026,26 +1025,21 @@ class ExasolMCPServer(FastMCP):
             )
             == "ON"
         )
-        statements: list[str] = []
-        if not profile_already_on:
-            statements.append(_PROFILE_ON)
-        statements.extend([query, "FLUSH STATISTICS"])
+        # The status may have been read in another pooled session. Turning profiling
+        # on is harmless if it's already on.
+        statements = [_PROFILE_ON, query, "FLUSH STATISTICS"]
         if not profile_already_on:
             statements.append(_PROFILE_OFF)
         statements.append(_build_profile_select(query))
-        try:
-            return self.connection.execute_query(
-                statements, snapshot=False, fetch=fetch
-            )
-        except Exception:
-            # If a statement has failed, e.g. the query itself, profiling may still be
-            # on in the session, which is kept in the pool after a query error. Turn
-            # it off. This is best effort: a failure here must not mask the original
-            # error.
-            if not profile_already_on:
-                with suppress(Exception):
-                    self.connection.execute_query(_PROFILE_OFF, snapshot=False)
-            raise
+        # If a statement fails, e.g. the query itself, the `OFF` above is not
+        # executed. The session, kept in the pool after a query error, must not be
+        # left with profiling on.
+        return self.connection.execute_query(
+            statements,
+            snapshot=False,
+            fetch=fetch,
+            cleanup_queries=None if profile_already_on else [_PROFILE_OFF],
+        )
 
     def profile_query(self, query: QueryArg) -> list[dict[str, Any]]:
         return self._run_profile_query(query, fetchall)

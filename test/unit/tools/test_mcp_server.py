@@ -1,7 +1,6 @@
 from textwrap import dedent
 from unittest.mock import (
     MagicMock,
-    call,
     patch,
 )
 
@@ -1120,57 +1119,31 @@ def test_profile_query_enables_and_disables_profiling_when_off():
     assert statements[-2] == "ALTER SESSION SET PROFILE = 'OFF'"
 
 
-def test_profile_query_skips_profile_toggle_when_already_on():
+def test_profile_query_keeps_profiling_on_when_already_on():
+    """
+    Tests that profiling is turned on also if the status says it's already on, since
+    the status may have been read in another session, and not turned off.
+    """
     server, connection = _make_profile_server(profile_already_on=True)
     server.profile_query("SELECT 1")
     (statements,) = _profile_calls(connection)
-    assert "ALTER SESSION SET PROFILE = 'ON'" not in statements
+    assert statements[0] == "ALTER SESSION SET PROFILE = 'ON'"
     assert "ALTER SESSION SET PROFILE = 'OFF'" not in statements
 
 
-def _fail_profile_statements(connection, off_error: Exception | None = None) -> None:
+@pytest.mark.parametrize(
+    ("profile_already_on", "expected_cleanup"),
+    [(False, [_PROFILE_OFF]), (True, None)],
+)
+def test_profile_query_cleanup_queries(profile_already_on, expected_cleanup):
     """
-    Makes the call with the profile statements fail, and optionally the call
-    turning profiling off.
+    Tests that profiling is turned off in the cleanup, which runs also if a statement
+    fails, only if this call turns it on.
     """
-    execute_mock = connection.execute_query.side_effect
-
-    def execute_query(query, **kwargs):
-        if isinstance(query, list):
-            raise RuntimeError("query failed")
-        if query == _PROFILE_OFF and off_error is not None:
-            raise off_error
-        return execute_mock(query, **kwargs)
-
-    connection.execute_query.side_effect = execute_query
-
-
-def test_profile_query_disables_profiling_on_query_error():
-    server, connection = _make_profile_server(profile_already_on=False)
-    _fail_profile_statements(connection)
-    with pytest.raises(RuntimeError, match="query failed"):
-        server.profile_query("SELECT 1")
-    assert connection.execute_query.call_args_list[-1] == call(
-        _PROFILE_OFF, snapshot=False
-    )
-
-
-def test_profile_query_keeps_profiling_on_query_error_when_already_on():
-    server, connection = _make_profile_server(profile_already_on=True)
-    _fail_profile_statements(connection)
-    with pytest.raises(RuntimeError, match="query failed"):
-        server.profile_query("SELECT 1")
-    assert len(_profile_calls(connection)) == 1
-
-
-def test_profile_query_off_error_does_not_mask_query_error():
-    server, connection = _make_profile_server(profile_already_on=False)
-    _fail_profile_statements(connection, off_error=ValueError("off failed"))
-    with pytest.raises(RuntimeError, match="query failed"):
-        server.profile_query("SELECT 1")
-    assert connection.execute_query.call_args_list[-1] == call(
-        _PROFILE_OFF, snapshot=False
-    )
+    server, connection = _make_profile_server(profile_already_on=profile_already_on)
+    server.profile_query("SELECT 1")
+    kwargs = connection.execute_query.call_args_list[-1].kwargs
+    assert kwargs["cleanup_queries"] == expected_cleanup
 
 
 def test_build_list_preprocessors_query():
