@@ -175,9 +175,11 @@ def get_saas_kwargs(env: dict[str, Any]) -> dict[str, Any]:
 
 
 def optional_bool_from_env(env: dict[str, Any], var_name: str) -> bool | None:
-    if var_name not in env:
+    # An empty value, common with docker-compose or Helm, is treated as unset.
+    value = env.get(var_name)
+    if value is None or not str(value).strip():
         return None
-    return str_to_bool(env[var_name])
+    return str_to_bool(value)
 
 
 def get_ssl_options(env: dict[str, Any]) -> dict[str, Any]:
@@ -239,7 +241,19 @@ def get_common_kwargs(env: dict[str, Any]) -> dict[str, Any]:
 def _create_connection_pool(
     env: dict[str:Any],
 ) -> NamedObjectPool[pyexasol.ExaConnection]:
-    pool_size = int(env.get(ENV_POOL_SIZE, DEFAULT_CONN_POOL_SIZE))
+    pool_size_value = env.get(ENV_POOL_SIZE)
+    pool_size_str = "" if pool_size_value is None else str(pool_size_value).strip()
+    pool_size = DEFAULT_CONN_POOL_SIZE
+    if pool_size_str:
+        try:
+            pool_size = int(pool_size_str)
+        except ValueError:
+            pool_size = -1
+        if pool_size < 0:
+            raise ValueError(
+                f"Invalid {ENV_POOL_SIZE} value {pool_size_str!r}. Expected a "
+                "non-negative integer, 0 meaning no connection pooling."
+            )
     return NamedObjectPool(capacity=pool_size, cleanup=lambda conn: conn.close())
 
 

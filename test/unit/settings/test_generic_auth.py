@@ -55,6 +55,7 @@ from exasol.ai.mcp.server.setup.generic_auth import (
     ENV_REDIS_PORT,
     ENV_REDIS_URL,
     ENV_STORAGE_BACKEND,
+    AuthConfigError,
     AuthParameter,
     AuthProviderInfo,
     _build_provider_info_from_type,
@@ -121,6 +122,7 @@ def fake_provider_info() -> AuthProviderInfo:
 @pytest.mark.parametrize(
     ["input_str", "expected_str"],
     [
+        ("", ""),
         ("  ", ""),
         (" abc ", "abc"),
         (' " abc " ', "abc"),
@@ -144,9 +146,10 @@ def test_str_to_bool(input_str, expected_bool):
     assert str_to_bool(input_str) == expected_bool
 
 
-def test_str_to_bool_error():
+@pytest.mark.parametrize("input_str", ["maybe", ""])
+def test_str_to_bool_error(input_str):
     with pytest.raises(ValueError, match="Invalid boolean parameter"):
-        str_to_bool("maybe")
+        str_to_bool(input_str)
 
 
 @pytest.mark.parametrize(
@@ -177,6 +180,7 @@ def test_str_to_int(input_str, expected_int):
 @pytest.mark.parametrize(
     ["input_str", "expected_list"],
     [
+        ("", []),
         (" ", []),
         ("abc", ["abc"]),
         ("abc, def,g", ["abc", "def", "g"]),
@@ -333,6 +337,21 @@ def test_get_token_verifier_jwt_list_params(monkeypatch) -> None:
     verifier, _ = get_token_verifier(provider_name)
     assert verifier.issuer == ["iss1", "iss2"]
     assert verifier.audience == ["aud1", "aud2"]
+
+
+@pytest.mark.parametrize("empty_value", ["", "  "], ids=["empty", "blank"])
+def test_get_token_verifier_empty_param(monkeypatch, empty_value) -> None:
+    """An empty env var doesn't crash, and the empty values turn the checks off."""
+    provider_name = exa_provider_name(JWTVerifier)
+    monkeypatch.setenv(ENV_PROVIDER_TYPE, provider_name)
+    params = _join_params(
+        _JWT_params, {"audience": empty_value, "required_scopes": empty_value}
+    )
+    for key, value in params.items():
+        monkeypatch.setenv(exa_parameter_env_name(AuthParameter(key)), value)
+    verifier, _ = get_token_verifier(provider_name)
+    assert not verifier.audience
+    assert not verifier.required_scopes
 
 
 def test_get_token_verifier_introspection_audience(monkeypatch) -> None:
@@ -1427,3 +1446,102 @@ def test_build_provider_info_skips_client_storage() -> None:
     param_names = [p.name for p in info.parameters]
     assert "client_storage" not in param_names
     assert "name" in param_names
+
+
+class _KwargsProvider:
+    """A stand-in provider that records its constructor arguments."""
+
+    def __init__(self, **kwargs) -> None:
+        self.kwargs = kwargs
+
+
+@pytest.mark.parametrize(
+    ["primary", "legacy", "expected"],
+    [
+        (None, "legacy-aud", {"audience": ["legacy-aud"]}),
+        ("aud", None, {"audience": ["aud"]}),
+        ("aud", "aud", {"audience": ["aud"]}),
+        ("a,b", "a, b", {"audience": ["a", "b"]}),
+    ],
+    ids=["legacy", "primary", "same-value", "same-converted-value"],
+)
+def test_create_auth_provider_legacy_env(
+    monkeypatch, primary, legacy, expected
+) -> None:
+    provider_info = AuthProviderInfo(
+        provider_type=_KwargsProvider,
+        parameters=[AuthParameter("audience", str_to_list)],
+        env_prefix="MY_PRIMARY_",
+        legacy_env_prefix="MY_LEGACY_",
+    )
+    for name, value in [
+        ("MY_PRIMARY_AUDIENCE", primary),
+        ("MY_LEGACY_AUDIENCE", legacy),
+    ]:
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    provider = create_auth_provider(provider_info)
+    assert provider.kwargs == expected
+
+
+@pytest.mark.parametrize("primary", ["aud", ""], ids=["other-value", "empty"])
+def test_create_auth_provider_legacy_env_conflict(monkeypatch, primary) -> None:
+    provider_info = AuthProviderInfo(
+        provider_type=_KwargsProvider,
+        parameters=[AuthParameter("audience", str_to_list)],
+        env_prefix="MY_PRIMARY_",
+        legacy_env_prefix="MY_LEGACY_",
+    )
+    monkeypatch.setenv("MY_PRIMARY_AUDIENCE", primary)
+    monkeypatch.setenv("MY_LEGACY_AUDIENCE", "legacy-aud")
+    with pytest.raises(AuthConfigError, match="MY_LEGACY_AUDIENCE"):
+        create_auth_provider(provider_info)
+
+
+def test_get_auth_provider_legacy_env_conflict(
+    monkeypatch, tmp_path, patch_oidc
+) -> None:
+    """The conflict stops the startup, rather than leaving the server without auth."""
+    monkeypatch.setenv(ENV_PROVIDER_TYPE, _FASTMCP_PROVIDER_SELECTORS[GoogleProvider])
+    monkeypatch.setattr(oauth_proxy_module.settings, "home", tmp_path)
+    monkeypatch.setenv("FASTMCP_SERVER_AUTH_GOOGLEPROVIDER_CLIENT_ID", "new-client")
+    monkeypatch.setenv("FASTMCP_SERVER_AUTH_GOOGLE_CLIENT_ID", "old-client")
+    with pytest.raises(AuthConfigError):
+        get_auth_provider()
+
+
+@pytest.mark.parametrize("value", ["", "maybe"], ids=["empty", "invalid"])
+def test_get_auth_provider_invalid_bool(
+    monkeypatch, tmp_path, patch_oidc, value
+) -> None:
+    """
+    An invalid value stops the startup, rather than leaving the server without auth.
+    """
+    monkeypatch.setenv(ENV_PROVIDER_TYPE, _FASTMCP_PROVIDER_SELECTORS[GoogleProvider])
+    monkeypatch.setattr(oauth_proxy_module.settings, "home", tmp_path)
+    monkeypatch.setenv("FASTMCP_SERVER_AUTH_GOOGLEPROVIDER_CLIENT_ID", "client")
+    monkeypatch.setenv("FASTMCP_SERVER_AUTH_GOOGLEPROVIDER_CLIENT_SECRET", "secret")
+    monkeypatch.setenv(
+        "FASTMCP_SERVER_AUTH_GOOGLEPROVIDER_BASE_URL", "https://server.example.com"
+    )
+    monkeypatch.setenv("FASTMCP_SERVER_AUTH_GOOGLEPROVIDER_ENABLE_CIMD", value)
+    with pytest.raises(AuthConfigError, match="ENABLE_CIMD"):
+        get_auth_provider()
+
+
+def test_create_auth_provider_invalid_value_not_shown(monkeypatch) -> None:
+    """The invalid value, possibly a secret, is not in the error or its cause."""
+    provider_info = AuthProviderInfo(
+        provider_type=_KwargsProvider,
+        parameters=[AuthParameter("extra", str_to_dict)],
+        env_prefix="MY_PRIMARY_",
+    )
+    monkeypatch.setenv("MY_PRIMARY_EXTRA", "client_secret,my-secret-value,odd")
+    with pytest.raises(AuthConfigError) as exc_info:
+        create_auth_provider(provider_info)
+    error = exc_info.value
+    assert "my-secret-value" not in str(error)
+    assert error.__cause__ is None
+    assert error.__suppress_context__

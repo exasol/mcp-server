@@ -99,7 +99,8 @@ will request access token regeneration when its validity period expires.
 +----------------------------------------+----------+
 
 EXA_USERNAME_CLAIM is where the name of the username claim should be provided.
-EXA_POOL_SIZE is the maximum size of the connection pool, defaults to 5.
+EXA_POOL_SIZE is the maximum size of the connection pool, defaults to 5. Set it to 0
+to disable the pooling: each connection is then closed after use.
 
 Health Check Support
 """"""""""""""""""""

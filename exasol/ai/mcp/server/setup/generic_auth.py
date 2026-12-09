@@ -69,10 +69,29 @@ _SKIP_KINDS = frozenset(
 logger = logging.getLogger(__name__)
 
 
+class AuthConfigError(RuntimeError):
+    """
+    Raised when an auth parameter is set to an invalid value, or with both its
+    current and its legacy env var name, to different values. Deliberately not a
+    ``ValueError``, which is taken for an incomplete configuration, leaving the
+    server without auth.
+    """
+
+
+def _convert_env(param: "AuthParameter", env_name: str) -> Any:
+    try:
+        return param.conv(os.environ[env_name])
+    except ValueError:
+        # The value may be a secret. It is not shown, neither here nor in the
+        # converter's error, which is therefore not chained.
+        raise AuthConfigError(f"Invalid value of {env_name}.") from None
+
+
 def str_to_list(s) -> list[str]:
     s = s.replace("\n", " ")
     reader = csv.reader(StringIO(s), skipinitialspace=True)
-    fields = next(reader)
+    # An empty string yields no rows at all.
+    fields = next(reader, [])
     return [fld.strip() for fld in fields if fld.strip()]
 
 
@@ -594,19 +613,33 @@ def create_auth_provider(
     checked first. If it is absent and ``legacy_env_prefix`` is set, the
     corresponding legacy name is tried as a fallback, preserving backward
     compatibility with FastMCP v2 env var naming conventions.
+
+    Raises ``AuthConfigError`` if a value is invalid, or if both names are set, to
+    different values.
     """
     kwargs = {}
     for param in provider_info.parameters:
         env = parameter_env_name(provider_info, param)
-        if env in os.environ:
-            kwargs[param.name] = param.conv(os.environ[env])
-        elif provider_info.legacy_env_prefix is not None:
+        legacy_env = None
+        if provider_info.legacy_env_prefix is not None:
             legacy_env = (
                 f"{provider_info.legacy_env_prefix}"
                 f"{param.env_name if param.env_name is not None else param.name.upper()}"
             )
-            if legacy_env in os.environ:
-                kwargs[param.name] = param.conv(os.environ[legacy_env])
+        if env in os.environ:
+            kwargs[param.name] = _convert_env(param, env)
+            if (
+                (legacy_env is not None)
+                and (legacy_env in os.environ)
+                and (_convert_env(param, legacy_env) != kwargs[param.name])
+            ):
+                # The values are not shown, they may be secrets.
+                raise AuthConfigError(
+                    f"Both {env} and its legacy name {legacy_env} are set, to "
+                    "different values. Remove one of them."
+                )
+        elif (legacy_env is not None) and (legacy_env in os.environ):
+            kwargs[param.name] = _convert_env(param, legacy_env)
     if "client_storage" not in kwargs and "client_storage" not in extra_kwargs:
         if (
             "client_storage"
@@ -683,6 +716,9 @@ def get_auth_provider() -> AuthProvider | None:
 
     Returns ``None`` if ``FASTMCP_SERVER_AUTH`` is unset, the named class cannot
     be imported, or the provider cannot be constructed from the available env vars.
+
+    Raises ``AuthConfigError`` if an env var of the provider has an invalid value,
+    or is set under both its current and its legacy name, to different values.
     """
     provider_name = os.environ.get(ENV_PROVIDER_TYPE)
     if not provider_name:
