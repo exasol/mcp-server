@@ -39,3 +39,6 @@ In the case of a SaaS backend, the BucketFS shares the authentication with the d
 Currently, there is only one BucketFS service and only one bucket. Therefore, no extra
 configuration is required. The only optional configuration element that could be used
 is `EXA_BUCKETFS_PATH`, which has the same meaning as in the On-Prem case.
+
+The BucketFS tools need the server's own PAT in `EXA_SAAS_PAT`. They cannot be used
+when the PAT is passed in a request header (`EXA_SAAS_PAT_HEADER`).

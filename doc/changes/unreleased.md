@@ -13,4 +13,5 @@ only the list and find tools.
   The tool now always turns profiling off at the end, also if it was on before (a
   change from #223)
 * #375: Fixed empty configuration env vars crashing the server with a `StopIteration`, and made the server refuse to start when an auth env var is invalid or conflicts with its legacy name
+* #376: Fixed the SaaS BucketFS setup failing when `EXA_SAAS_HOST` is not set, and gave a clear error when `EXA_SAAS_PAT` is missing
 * #377: Fixed `EXA_POOL_SIZE=0` breaking every query and leaking database sessions
