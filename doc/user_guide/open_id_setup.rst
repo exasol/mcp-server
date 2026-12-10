@@ -65,8 +65,11 @@ parameters and which ones are required.
 A parameter that takes a list, including one that takes either a single value or a
 list, such as ``audience`` or ``required_scopes``, is given as a comma-separated list,
 e.g. ``read,write``. A value that contains a comma must be enclosed in double quotes,
-e.g. ``"https://api.example.com/x?a=1,b=2"``. The same rules apply to the ``EXA_AUTH_*``
-variables described below.
+e.g. ``"https://api.example.com/x?a=1,b=2"``. A parameter that takes a single value,
+such as a client secret, is used as it is, commas and quotes included. Only the
+surrounding whitespace is removed, and double quotes that enclose the whole value, in
+which case a double quote inside the value must be doubled. The same rules apply to the
+``EXA_AUTH_*`` variables described below.
 
 For the following five providers, the FastMCP v2 environment variable prefix names are
 also accepted for backward compatibility with existing deployments:

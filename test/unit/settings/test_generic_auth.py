@@ -129,6 +129,13 @@ def fake_provider_info() -> AuthProviderInfo:
         ('a"bc', 'a"bc'),
         ('"a""bc"', 'a"bc'),
         ('"a""""bc"', 'a""bc'),
+        ("ab,cd", "ab,cd"),
+        ('"ab,cd"', "ab,cd"),
+        ('"x', '"x'),
+        ('x"', 'x"'),
+        ('"', '"'),
+        ('sec"ret,tail', 'sec"ret,tail'),
+        ("line1\nline2", "line1\nline2"),
     ],
 )
 def test_str_to_str(input_str, expected_str):
@@ -362,6 +369,17 @@ def test_get_token_verifier_introspection_audience(monkeypatch) -> None:
         monkeypatch.setenv(exa_parameter_env_name(AuthParameter(key)), value)
     verifier, _ = get_token_verifier(provider_name)
     assert verifier.audience == ["aud1", "aud2"]
+
+
+def test_get_token_verifier_introspection_secret_with_comma(monkeypatch) -> None:
+    provider_name = exa_provider_name(IntrospectionTokenVerifier)
+    monkeypatch.setenv(ENV_PROVIDER_TYPE, provider_name)
+    secret = 'Xk9,pQ2"zz'
+    params = _join_params(_Introspection_params, {"client_secret": secret})
+    for key, value in params.items():
+        monkeypatch.setenv(exa_parameter_env_name(AuthParameter(key)), value)
+    verifier, _ = get_token_verifier(provider_name)
+    assert verifier.client_secret == secret
 
 
 def test_get_token_verifier_error(monkeypatch) -> None:
@@ -881,7 +899,7 @@ def test__build_provider_info_from_type_unresolved() -> None:
     info = _build_provider_info_from_type(UnresolvedRefFakeProvider)
     converters = {p.name: p.conv for p in info.parameters}
     for param in _UNRESOLVED_PARAMS:
-        assert converters[param](" v, w ") == "v"
+        assert converters[param](" v, w ") == "v, w"
     assert converters["partial_param"]("v, w") == ["v", "w"]
     assert converters["list_param"]("a, b") == ["a", "b"]
     assert converters["bool_param"]("false") is False
