@@ -325,7 +325,10 @@ profile_exasol_query
     Runs the specified SELECT query with profiling enabled and returns a breakdown
     of the execution plan. Use this to understand why a query is slow. The query is
     validated in the same way as in ``execute_exasol_query``. Profiling is turned
-    off at the end, whether it was on before or not.
+    off at the end, whether it was on before or not. The server reuses database
+    sessions between requests, so profiling left on would slow down and clutter
+    every later query. A session may also be replaced at any time, so profiling
+    turned on in it cannot be relied on to stay on.
 
 :Returns:
     - **Type**: ``dict`` or ``list``, depending on the ``query_result_format`` setting
