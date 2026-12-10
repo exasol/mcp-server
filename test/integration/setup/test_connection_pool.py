@@ -131,15 +131,22 @@ def _profile_status(db_connection: DbConnection) -> str:
 @pytest.mark.parametrize(
     ("query", "fails"), [("SELECT * FROM NO_SUCH_TABLE", True), ("SELECT 1", False)]
 )
-def test_profile_off_after_profile_query(db_connection, query, fails) -> None:
+@pytest.mark.parametrize("profile_before", ["OFF", "ON"])
+def test_profile_off_after_profile_query(
+    db_connection, query, fails, profile_before
+) -> None:
     """
-    Tests that a profile query, whether it succeeds or fails in the database,
-    doesn't leave profiling on in the pooled session. See GitHub issue #373.
+    Tests that a profile query, whether it succeeds or fails in the database, and
+    whether profiling was on before or not, leaves profiling off in the pooled
+    session. See GitHub issue #373.
     """
     config = McpServerSettings(enable_query_profiling=True)
     exa_server = create_mcp_server(db_connection, config)
+    db_connection.execute_query(
+        f"ALTER SESSION SET PROFILE = '{profile_before}'", snapshot=False
+    )
     session_before = _current_session(db_connection)
-    assert _profile_status(db_connection) == "OFF"
+    assert _profile_status(db_connection) == profile_before
 
     async def run_tools():
         async with Client(exa_server) as client:

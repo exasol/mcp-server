@@ -324,7 +324,8 @@ profile_exasol_query
 :Description:
     Runs the specified SELECT query with profiling enabled and returns a breakdown
     of the execution plan. Use this to understand why a query is slow. The query is
-    validated in the same way as in ``execute_exasol_query``.
+    validated in the same way as in ``execute_exasol_query``. Profiling is turned
+    off at the end, whether it was on before or not.
 
 :Returns:
     - **Type**: ``dict`` or ``list``, depending on the ``query_result_format`` setting
