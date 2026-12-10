@@ -47,6 +47,14 @@ from exasol.ai.mcp.server.tools.schema.db_output_schema import (
         ),
         ('"P_1" INT', [DBColumn(name="P_1", type="INT")]),
         ('"1_P" INT', [DBColumn(name="1_P", type="INT")]),
+        (
+            '"a""b" INT, "x""" INT, """y" INT',
+            [
+                DBColumn(name='a"b', type="INT"),
+                DBColumn(name='x"', type="INT"),
+                DBColumn(name='"y', type="INT"),
+            ],
+        ),
     ],
     ids=[
         "non-quoted-names",
@@ -54,6 +62,7 @@ from exasol.ai.mcp.server.tools.schema.db_output_schema import (
         "complex-types",
         "single-parameter",
         "strange-name",
+        "escaped-quotes",
     ],
 )
 def test_parse_parameter_list(func_parameter_parser, params, expected_result):
@@ -157,12 +166,38 @@ def test_parse_parameter_list(func_parameter_parser, params, expected_result):
                 returns="TIMESTAMP(8) WITH LOCAL TIME ZONE",
             ),
         ),
+        (
+            {
+                "FUNCTION_SCHEMA": "MySchema",
+                "FUNCTION_NAME": "F_IN",
+                "FUNCTION_COMMENT": "Function comment",
+                "FUNCTION_TEXT": dedent("""
+                    FUNCTION F_IN (a IN INT, "b c" in VARCHAR(10), d INTEGER,
+                        e  IN\tINTERVAL DAY TO SECOND)
+                    RETURN INT
+                    IS BEGIN RETURN a; END
+                """),
+            },
+            DBReturnFunction(
+                schema="MySchema",
+                name="F_IN",
+                comment="Function comment",
+                input=[
+                    DBColumn(name="a", type="INT"),
+                    DBColumn(name="b c", type="VARCHAR(10)"),
+                    DBColumn(name="d", type="INTEGER"),
+                    DBColumn(name="e", type="INTERVAL DAY TO SECOND"),
+                ],
+                returns="INT",
+            ),
+        ),
     ],
     ids=[
         "no-schema,no-quotes",
         "no-schema,quoted name",
         "schema,quotes",
         "schema,no-quotes,no-input",
+        "in-keyword",
     ],
 )
 def test_func_extract_parameters(func_parameter_parser, info, expected_result):
@@ -183,8 +218,18 @@ def test_func_extract_parameters(func_parameter_parser, info, expected_result):
             return COMPLEX
             begin ... end;
     """),
+        dedent("""
+            function MySchema.GetSkyHooks(a IN IN INT)
+            return INT
+            begin ... end;
+    """),
+        dedent("""
+            function MySchema.GetSkyHooks(a OUT INT)
+            return INT
+            begin ... end;
+    """),
     ],
-    ids=["ino-inputs", "invalid-return-type"],
+    ids=["ino-inputs", "invalid-return-type", "double-in-keyword", "out-keyword"],
 )
 def test_func_extract_parameters_error(func_parameter_parser, invalid_text):
     info = {
@@ -410,6 +455,29 @@ def test_script_extract_parameters(script_parameter_parser, info, expected_resul
         exclude={"usage"}
     )
     assert result.usage
+
+
+def test_script_extract_parameters_escaped_quotes(script_parameter_parser):
+    # The SCRIPT_TEXT header as Exasol stores it for
+    # ("a""b" INT) EMITS ("c""d" INT).
+    info = {
+        "SCRIPT_SCHEMA": "MySchema",
+        "SCRIPT_NAME": "S_Q",
+        "SCRIPT_COMMENT": None,
+        "SCRIPT_LANGUAGE": "PYTHON3",
+        "SCRIPT_INPUT_TYPE": "SCALAR",
+        "SCRIPT_RESULT_TYPE": "EMITS",
+        "SCRIPT_TEXT": dedent("""
+            CREATE PYTHON3 SCALAR SCRIPT "S_Q" ("a""b" DECIMAL(18,0)) EMITS ("c""d" DECIMAL(18,0)) AS
+            def run(ctx):
+                pass
+        """),
+    }
+    result = script_parameter_parser.extract_parameters(info)
+    assert result.input == [DBColumn(name='a"b', type="DECIMAL(18,0)")]
+    assert result.emits == [DBColumn(name='c"d', type="DECIMAL(18,0)")]
+    assert 'SELECT "S_Q"("a""b") FROM "MY_SOURCE_TABLE"' in result.usage
+    assert 'with the columns ("c""d")' in result.usage
 
 
 @pytest.mark.parametrize(

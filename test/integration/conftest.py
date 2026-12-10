@@ -244,6 +244,28 @@ def db_functions() -> list[ExaFunction]:
                 /
             """),
         ),
+        ExaFunction(
+            name="add_offset",
+            comment="adds an offset to a number",
+            keywords=["add", "offset"],
+            inputs=[
+                ExaParameter(name="num", type="DECIMAL(18,0)"),
+                ExaParameter(name='off"set', type="DECIMAL(18,0)"),
+            ],
+            returns="DECIMAL(18,0)",
+            # The parameters are declared with the optional IN keyword.
+            # The second parameter name contains an escaped double quote.
+            body=dedent("""
+                CREATE OR REPLACE FUNCTION "{schema}"."add_offset"(
+                    num IN DECIMAL(18,0), "off""set" IN DECIMAL(18,0))
+                RETURN DECIMAL(18,0)
+                IS
+                BEGIN
+                    RETURN num + "off""set";
+                END;
+                /
+            """),
+        ),
     ]
 
 

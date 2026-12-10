@@ -167,6 +167,35 @@ class _TestCase:
                 "A reference to a UDF should include a reference to its schema."
             ),
         ),
+        _TestCase(
+            input_type="SCALAR",
+            input_params=[
+                DBColumn(name='x"x', type="CHAR(10)"),
+                DBColumn(name="yy", type="INT"),
+            ],
+            output_params=[
+                DBColumn(name='a"bc', type="DOUBLE"),
+                DBColumn(name="efg", type="VARCHAR(100)"),
+            ],
+            expected_text=(
+                "In most cases, an Exasol SCALAR User Defined Function (UDF) can be "
+                "called just like a normal scalar function. Unlike normal scalar "
+                "functions that return a single value for every input row, this UDF "
+                "can emit multiple output rows per input row, each with 2 columns. "
+                "An SQL SELECT statement calling a UDF that emits output columns, "
+                "such as this one, cannot include any additional columns. "
+                "Here is a usage example for this particular UDF: "
+                '``` SELECT "my_udf"("x""x", "yy") FROM "MY_SOURCE_TABLE" ``` '
+                "This example assumes that the currently opened schema has the table "
+                '"MY_SOURCE_TABLE" with the following columns: "x""x", "yy". '
+                'The query produces a result set with the columns ("a""bc", "efg"), '
+                "similar to what is returned by a SELECT query. "
+                "Note that in an SQL query, the names of database objects, such as "
+                "schemas, tables, UDFs, and columns, including columns returned by "
+                "the UDF, should be enclosed in double quotes. "
+                "A reference to a UDF should include a reference to its schema."
+            ),
+        ),
     ],
     ids=[
         "set-returns",
@@ -175,6 +204,7 @@ class _TestCase:
         "variadic-input",
         "variadic-emit",
         "variadic-both",
+        "escaped-quotes",
     ],
 )
 def test_get_udf_call_example(script_parameter_parser, test_case):
