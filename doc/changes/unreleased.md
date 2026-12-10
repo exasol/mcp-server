@@ -15,3 +15,4 @@ only the list and find tools.
 * #375: Fixed empty configuration env vars crashing the server with a `StopIteration`, and made the server refuse to start when an auth env var is invalid or conflicts with its legacy name
 * #376: Fixed the SaaS BucketFS setup failing when `EXA_SAAS_HOST` is not set, and gave a clear error when `EXA_SAAS_PAT` is missing
 * #377: Fixed `EXA_POOL_SIZE=0` breaking every query and leaking database sessions
+* #382: Fixed `describe_exasol_custom_functions` failing for functions whose parameters are declared with the optional `IN` keyword, and the describe tools returning quoted parameter names with escaped double quotes (`"a""b"` gave `a""b`)

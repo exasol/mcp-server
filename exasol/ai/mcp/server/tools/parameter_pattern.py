@@ -63,13 +63,30 @@ are escaped with double double quotes.
 
 parameter_pattern = rf"{identifier_pattern}\s+{exa_type_pattern}"
 """
-The RE pattern of a function parameter, consisting of the parameter name and SQL type.
+The RE pattern of a parameter, consisting of the non-quoted parameter name and SQL type.
+It allows neither quoted names nor the IN keyword. For function parameters use
+`quoted_func_parameter_pattern`, which allows both.
 """
 
 quoted_parameter_pattern = rf"{quoted_identifier_pattern}\s+{exa_type_pattern}"
 """
 The RE pattern of a script parameter, consisting of the parameter name, optionally
 enclosed in double quotes, and SQL type.
+"""
+
+in_keyword_pattern = r"(?:IN\s+)?"
+"""
+The RE pattern of the optional IN keyword, that a function parameter declaration
+may have between the parameter name and SQL type, e.g. "a IN INT". Script parameters
+don't support it.
+"""
+
+quoted_func_parameter_pattern = (
+    rf"{quoted_identifier_pattern}\s+{in_keyword_pattern}{exa_type_pattern}"
+)
+"""
+The RE pattern of a function parameter, consisting of the parameter name, optionally
+enclosed in double quotes, an optional IN keyword, and SQL type.
 """
 
 regex_flags = re.IGNORECASE | re.MULTILINE | re.UNICODE
@@ -83,4 +100,12 @@ A parameter list matching pattern, matching zero, one or more parameters. In the
 the list should be enclosed in parentheses. A parameter may follow a comma, if it's not
 the first one: The lookahead symbol after the parameter should be either a comma or a
 closing parenthesis: (?=\)|,).
+Use it for script parameters and EMITS lists; function parameters need
+`func_parameter_list_pattern`.
+"""
+
+func_parameter_list_pattern = rf"(?:,?\s*{quoted_func_parameter_pattern}\s*(?=\)|,))*"
+"""
+Same as `parameter_list_pattern`, but for function parameters, which may have the
+optional IN keyword between the name and the type.
 """
