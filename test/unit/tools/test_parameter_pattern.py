@@ -4,6 +4,7 @@ import pytest
 
 from exasol.ai.mcp.server.tools.parameter_pattern import (
     exa_type_pattern,
+    func_parameter_list_pattern,
     identifier_pattern,
     parameter_list_pattern,
     quoted_identifier_pattern,
@@ -249,5 +250,48 @@ def test_parameter_list_pattern(params_list):
 def test_parameter_list_pattern_error(params_list):
     assert (
         re.match(rf"\({parameter_list_pattern}\)", params_list, flags=regex_flags)
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "params_list",
+    [
+        "( abc DOUBLE, xZZ varchar(200) )",
+        '("my_real" REAL, "my_int" INTEGER)',
+        "(abc IN DOUBLE, xZZ in varchar(200))",
+        '("my_real" IN REAL, my_int INTEGER)',
+    ],
+    ids=["non-quoted-names", "quoted-names", "in-keyword", "mixed-in-keyword"],
+)
+def test_func_parameter_list_pattern(params_list):
+    assert (
+        re.fullmatch(
+            rf"\({func_parameter_list_pattern}\)", params_list, flags=regex_flags
+        )
+        is not None
+    )
+
+
+@pytest.mark.parametrize(
+    "params_list",
+    ["(abc IN, xZZ varchar(200))", "(abc IN IN DOUBLE)", "(abc OUT DOUBLE)"],
+    ids=["no-type", "double-in-keyword", "out-keyword"],
+)
+def test_func_parameter_list_pattern_error(params_list):
+    assert (
+        re.fullmatch(
+            rf"\({func_parameter_list_pattern}\)", params_list, flags=regex_flags
+        )
+        is None
+    )
+
+
+def test_parameter_list_pattern_rejects_in_keyword():
+    # Script parameters don't support the IN keyword.
+    assert (
+        re.fullmatch(
+            rf"\({parameter_list_pattern}\)", "(abc IN DOUBLE)", flags=regex_flags
+        )
         is None
     )

@@ -16,7 +16,9 @@ from exasol.ai.mcp.server.tools.meta_query import (
 )
 from exasol.ai.mcp.server.tools.parameter_pattern import (
     exa_type_pattern,
+    func_parameter_list_pattern,
     identifier_pattern,
+    in_keyword_pattern,
     parameter_list_pattern,
     quoted_identifier_pattern,
     regex_flags,
@@ -36,7 +38,19 @@ FUNCTION_RETURNS = "FUNCTION_RETURNS"
 FUNCTION_EMITS = "FUNCTION_EMIT"
 
 
+def _quote_name(name: str) -> str:
+    """
+    Encloses a name in double quotes, escaping the double quotes inside it.
+    """
+    escaped = name.replace('"', '""')
+    return f'"{escaped}"'
+
+
 class ParameterParser(ABC):
+    # The RE pattern of what may stand between a parameter name and its SQL type,
+    # besides whitespace.
+    _parameter_mode_pattern = ""
+
     def __init__(self, connection: DbConnection, settings: McpServerSettings) -> None:
         self.connection = connection
         self.conf = settings.parameters
@@ -116,7 +130,8 @@ class ParameterParser(ABC):
 
         pattern = (
             rf"(?:^|,)\s*(?P<{PARAMETER_NAME}>{quoted_identifier_pattern})"
-            rf"\s+(?P<{PARAMETER_TYPE}>{exa_type_pattern})\s*(?=\Z|,)"
+            rf"\s+{self._parameter_mode_pattern}"
+            rf"(?P<{PARAMETER_TYPE}>{exa_type_pattern})\s*(?=\Z|,)"
         )
         self._parameter_extract_pattern = re.compile(pattern, flags=regex_flags)
         return self._parameter_extract_pattern
@@ -136,13 +151,22 @@ class ParameterParser(ABC):
         extracted from a text of a function or a script and contain a list of parameters,
         where each parameter consists of a name and an SQL type. The list can be either
         an input or, in case of an EMIT UDF, the emit list.
-        The double quotes in the parameter names get removed.
+        The enclosing double quotes in the parameter names get removed, and the
+        escaped double quotes inside them get unescaped.
         """
 
+        def unquote_name(name: str) -> str:
+            # A quoted name: remove the enclosing double quotes and unescape the
+            # double quotes inside it. The pattern guarantees that a name starting
+            # with a double quote also ends with one.
+            if name.startswith('"'):
+                return name[1:-1].replace('""', '"')
+            return name
+
         def format_parameter(di: dict[str, str]) -> DBColumn:
-            # Need to remove double quotes from the extracted values.
             return DBColumn(
-                name=di[PARAMETER_NAME].strip('"'), type=di[PARAMETER_TYPE].strip('"')
+                name=unquote_name(di[PARAMETER_NAME]),
+                type=di[PARAMETER_TYPE],
             )
 
         return [
@@ -176,6 +200,8 @@ class ParameterParser(ABC):
 
 
 class FuncParameterParser(ParameterParser):
+    # A function parameter may have the IN keyword before its type.
+    _parameter_mode_pattern = in_keyword_pattern
 
     def __init__(self, connection: DbConnection, settings: McpServerSettings) -> None:
         super().__init__(connection, settings)
@@ -199,7 +225,7 @@ class FuncParameterParser(ParameterParser):
         pattern = (
             r"\A\s*FUNCTION\s+"
             rf"{func_schema_pattern}{func_name_pattern}\s*"
-            rf"\((?P<{FUNCTION_INPUT}>{parameter_list_pattern})\)\s*"
+            rf"\((?P<{FUNCTION_INPUT}>{func_parameter_list_pattern})\)\s*"
             rf"RETURN\s+(?P<{FUNCTION_RETURNS}>{exa_type_pattern})\s+"
         )
         self._func_pattern = re.compile(pattern, flags=regex_flags)
@@ -362,11 +388,13 @@ class ScriptParameterParser(ParameterParser):
         if variadic_input:
             input_params = '"INPUT_1", "INPUT_2"'
         else:
-            input_params = ", ".join(f'"{param.name}"' for param in input_params)
+            input_params = ", ".join(_quote_name(param.name) for param in input_params)
         if variadic_emit:
             output_params = '"OUTPUT_1", "OUTPUT_2"'
         elif emit:
-            output_params = ", ".join(f'"{param.name}"' for param in output_params)
+            output_params = ", ".join(
+                _quote_name(param.name) for param in output_params
+            )
         else:
             output_params = ""
 
@@ -387,8 +415,8 @@ class ScriptParameterParser(ParameterParser):
         )
         from_clause = ' FROM "MY_SOURCE_TABLE"' if input_params else ""
         example = (
-            f'```\nSELECT "{func_name}"({input_params}){return_alias}{emit_clause}'
-            f"{from_clause}\n```"
+            f"```\nSELECT {_quote_name(func_name)}({input_params})"
+            f"{return_alias}{emit_clause}{from_clause}\n```"
         )
 
         example_footer = (
