@@ -577,13 +577,8 @@ def _build_list_preprocessors_query() -> str:
     )
 
 
-def _build_profile_status_query() -> str:
-    return (
-        exp.select(exp.column("SESSION_VALUE"))
-        .from_(exp.Table(this=exp.Identifier(this="EXA_PARAMETERS"), db=_SYS))
-        .where(exp.column("PARAMETER_NAME").eq("PROFILE"))
-        .sql(dialect="exasol", identify=True)
-    )
+_PROFILE_ON = "ALTER SESSION SET PROFILE = 'ON'"
+_PROFILE_OFF = "ALTER SESSION SET PROFILE = 'OFF'"
 
 
 def _build_current_preprocessor_query() -> str:
@@ -1014,21 +1009,23 @@ class ExasolMCPServer(FastMCP):
         if not self.config.enable_query_profiling:
             raise RuntimeError("Query profiling is disabled.")
         validate_select_query(query)
-        profile_already_on = (
-            self.connection.execute_query(
-                _build_profile_status_query(),
-                fetch=fetchval,
-            )
-            == "ON"
+        # Profiling is always turned off at the end, also if it was on before:
+        # a pooled session must not be left with profiling on. If a statement
+        # fails, e.g. the query itself, the `OFF` in the batch is not executed, so
+        # it's also passed as a cleanup query.
+        statements = [
+            _PROFILE_ON,
+            query,
+            "FLUSH STATISTICS",
+            _PROFILE_OFF,
+            _build_profile_select(query),
+        ]
+        return self.connection.execute_query(
+            statements,
+            snapshot=False,
+            fetch=fetch,
+            cleanup_queries=[_PROFILE_OFF],
         )
-        statements: list[str] = []
-        if not profile_already_on:
-            statements.append("ALTER SESSION SET PROFILE = 'ON'")
-        statements.extend([query, "FLUSH STATISTICS"])
-        if not profile_already_on:
-            statements.append("ALTER SESSION SET PROFILE = 'OFF'")
-        statements.append(_build_profile_select(query))
-        return self.connection.execute_query(statements, snapshot=False, fetch=fetch)
 
     def profile_query(self, query: QueryArg) -> list[dict[str, Any]]:
         return self._run_profile_query(query, fetchall)

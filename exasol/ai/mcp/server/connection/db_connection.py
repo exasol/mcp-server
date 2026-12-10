@@ -104,6 +104,7 @@ class DbConnection:
         snapshot: bool = True,
         no_auth: bool = False,
         fetch: Callable[[ExaStatement], T] = _identity,
+        cleanup_queries: list[str] | None = None,
     ) -> T:
         """
         Will make the set number of attempts to execute the provided query. A repeated
@@ -173,10 +174,22 @@ class DbConnection:
         If no_auth is True, the connection factory will skip the OAuth username claim
         check. This is intended for unauthenticated internal callers such as the health
         check endpoint.
+
+        `cleanup_queries` are statements restoring the session state that the queries
+        may have changed, e.g. `ALTER SESSION SET PROFILE = 'OFF'`. They are executed
+        in the same session, after the result is fetched, or after a query fails,
+        unless the connection has been closed (to be discarded). They always run in
+        the normal (non-snapshot) mode, and they are not retried. If one fails, the
+        connection is discarded. The error is logged and suppressed, so that it
+        cannot mask the result or the error of the queries.
         """
         try:
             return self._execute_with_retries(
-                query, snapshot=snapshot, no_auth=no_auth, fetch=fetch
+                query,
+                snapshot=snapshot,
+                no_auth=no_auth,
+                fetch=fetch,
+                cleanup_queries=cleanup_queries,
             )
         except ExaError as ex:
             raise RuntimeError(self._client_error_message(ex)) from ex
@@ -210,6 +223,7 @@ class DbConnection:
         snapshot: bool,
         no_auth: bool,
         fetch: Callable[[ExaStatement], T],
+        cleanup_queries: list[str] | None,
     ) -> T:
         queries = [query] if isinstance(query, str) else query
         attempt = 1
@@ -225,19 +239,20 @@ class DbConnection:
                     # The same query would fail with the same error on any
                     # connection, so it's not retried; the connection is discarded
                     # out of caution, since the error may reflect it being in an
-                    # unexpected state. close() itself is not expected to fail here,
-                    # but it must not be allowed to mask the original error if it does.
-                    try:
-                        connection.close()
-                    except ExaError:
-                        pass
+                    # unexpected state.
+                    self._discard(connection)
                     raise
                 except (ExaCommunicationError, ExaAuthError):
-                    connection.close()
+                    self._discard(connection)
                     if attempt == self._num_retries:
                         raise
                     attempt += 1
                     continue
+                except Exception:
+                    # E.g. a query error, after which the connection is returned to
+                    # the pool.
+                    self._run_cleanup(connection, cleanup_queries)
+                    raise
 
                 # Fetch and close the statement before leaving the `with` block,
                 # which returns the connection to the pool.
@@ -247,11 +262,45 @@ class DbConnection:
                     # The query has run, so it's not retried: that would run it
                     # again, repeating any side effects. The connection may be in
                     # an unexpected state, so it's discarded.
-                    with suppress(ExaError):
-                        connection.close()
+                    self._discard(connection)
                     raise
                 finally:
                     self._close_statement(statement)
+                    self._run_cleanup(connection, cleanup_queries)
+
+    @staticmethod
+    def _run_cleanup(connection: ExaConnection, queries: list[str] | None) -> None:
+        """
+        Executes the cleanup queries, if any, unless the connection has been closed.
+        If one fails, the session state it was to restore is still changed, or the
+        connection may even be broken: the connection is discarded. The error is
+        logged and suppressed, so that it cannot mask the result or the error of the
+        queries.
+        """
+        if not queries or connection.is_closed:
+            return
+        try:
+            DbConnection._close_statement(
+                DbConnection._run_queries(connection, queries, snapshot=False)
+            )
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.warning("A cleanup query failed: %s", queries, exc_info=True)
+            DbConnection._discard(connection)
+
+    @staticmethod
+    def _discard(connection: ExaConnection) -> None:
+        """
+        Closes the connection, so that the connection factory discards it instead of
+        returning it to the pool. It doesn't raise, so that it cannot mask the
+        original error.
+
+        The connection is closed without the `disconnect` request: it's the request
+        that is likely to fail on a broken connection, and `close()` would then raise
+        before marking the connection as closed. The server ends the session when
+        the websocket is closed anyway.
+        """
+        with suppress(Exception):
+            connection.close(disconnect=False)
 
     @staticmethod
     def _close_statement(statement: ExaStatement) -> None:

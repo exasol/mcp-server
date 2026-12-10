@@ -69,7 +69,7 @@ class FakeConnectionFactory:
         self.checked_out = False
         self.statements = [s for s in side_effect if not isinstance(s, Exception)]
 
-    def _close(self):
+    def _close(self, disconnect: bool = True):
         self.connection.is_closed = True
 
     @contextmanager
@@ -514,3 +514,263 @@ def test_db_connection_log_message_by_error_kind(
         with pytest.raises(RuntimeError):
             db_connection.execute_query("SELECT 1", snapshot=snapshot)
     assert [r.getMessage() for r in caplog.records] == [log_message]
+
+
+_CLEANUP = "ALTER SESSION SET X = 'OFF'"
+
+
+def _record_cleanup(
+    factory: FakeConnectionFactory, cleanup_error: Exception | None = None
+) -> list[bool]:
+    """
+    Routes the cleanup query, which is always executed with `execute`, to a separate
+    mock, leaving the queries to the results set up by the factory. Returns a list
+    recording, for each cleanup query executed, whether the connection was still
+    checked out.
+    """
+    query_results = factory.connection.execute.side_effect
+    checked_out_at_cleanup = []
+
+    def execute(query: str):
+        if query != _CLEANUP:
+            result = next(query_results)
+            if isinstance(result, Exception):
+                raise result
+            return result
+        checked_out_at_cleanup.append(factory.checked_out)
+        if cleanup_error is not None:
+            raise cleanup_error
+        return _create_mock_statement(None)
+
+    factory.connection.execute.side_effect = execute
+    return checked_out_at_cleanup
+
+
+def test_db_connection_cleanup_after_success(snapshot):
+    """
+    Tests that the cleanup query runs after successful queries, after the result is
+    fetched, while the connection is still checked out, and the connection is kept.
+    """
+    factory = FakeConnectionFactory(results=[1, 2], snapshot=snapshot)
+    checked_out_at_cleanup = _record_cleanup(factory)
+    fetched = []
+
+    def fetch(statement):
+        fetched.append(checked_out_at_cleanup.copy())
+        return statement.fetchval()
+
+    db_connection = DbConnection(factory, num_retries=2)
+    result = db_connection.execute_query(
+        ["SELECT 1", "SELECT 2"],
+        snapshot=snapshot,
+        fetch=fetch,
+        cleanup_queries=[_CLEANUP],
+    )
+    assert result == 2
+    assert fetched == [[]]
+    assert checked_out_at_cleanup == [True]
+    assert factory.conn_state == [False]
+
+
+def test_db_connection_cleanup_after_query_error(snapshot):
+    """
+    Tests that the cleanup query runs after a query error, which keeps the
+    connection, while the connection is still checked out, and the query error is
+    raised.
+    """
+    factory = FakeConnectionFactory(
+        results=[1, pyexasol.ExaQueryError, 2], snapshot=snapshot
+    )
+    checked_out_at_cleanup = _record_cleanup(factory)
+    db_connection = DbConnection(factory, num_retries=2)
+
+    with pytest.raises(RuntimeError, match=f"{QUERY_ERROR_PREFIX}error"):
+        db_connection.execute_query(
+            ["SELECT 1", "SELECT 2", "SELECT 3"],
+            snapshot=snapshot,
+            cleanup_queries=[_CLEANUP],
+        )
+    assert checked_out_at_cleanup == [True]
+    assert not factory.connection.is_closed
+
+
+_CLEANUP_ERRORS = [
+    pyexasol.ExaQueryError(
+        MagicMock(), query=_CLEANUP, code=777, message="cleanup failed"
+    ),
+    pyexasol.ExaCommunicationError(MagicMock(), "cleanup failed"),
+    OSError("cleanup failed"),
+]
+
+
+@pytest.mark.parametrize("cleanup_error", _CLEANUP_ERRORS)
+def test_db_connection_cleanup_error_after_query_error(cleanup_error):
+    """
+    Tests that a failing cleanup query, after a query error, discards the
+    connection, and doesn't mask the query error.
+    """
+    factory = FakeConnectionFactory(results=[1, pyexasol.ExaQueryError], snapshot=False)
+    _record_cleanup(factory, cleanup_error)
+    db_connection = DbConnection(factory, num_retries=2)
+
+    with pytest.raises(RuntimeError, match=f"{QUERY_ERROR_PREFIX}error") as ex_info:
+        db_connection.execute_query(
+            ["SELECT 1", "SELECT 2"], snapshot=False, cleanup_queries=[_CLEANUP]
+        )
+    assert "cleanup failed" not in str(ex_info.value)
+    factory.connection.close.assert_called_once_with(disconnect=False)
+    assert factory.connection.is_closed
+
+
+@pytest.mark.parametrize("cleanup_error", _CLEANUP_ERRORS)
+def test_db_connection_cleanup_error_after_success(snapshot, cleanup_error, caplog):
+    """
+    Tests that a failing cleanup query, after successful queries, discards the
+    connection, is logged, and doesn't mask the result. It's not retried.
+    """
+    factory = FakeConnectionFactory(results=[1], snapshot=snapshot)
+    checked_out_at_cleanup = _record_cleanup(factory, cleanup_error)
+    db_connection = DbConnection(factory, num_retries=2)
+
+    with caplog.at_level(logging.WARNING):
+        result = db_connection.execute_query(
+            "SELECT 1", snapshot=snapshot, fetch=fetchval, cleanup_queries=[_CLEANUP]
+        )
+    assert result == 1
+    assert "cleanup query failed" in caplog.text
+    assert checked_out_at_cleanup == [True]
+    factory.connection.close.assert_called_once_with(disconnect=False)
+    assert factory.connection.is_closed
+
+
+@pytest.mark.parametrize(
+    "ex_type", [pyexasol.ExaCommunicationError, pyexasol.ExaRuntimeError]
+)
+def test_db_connection_cleanup_skipped_on_discarded_connection(ex_type):
+    """
+    Tests that the cleanup query is skipped after an error that discards the
+    connection.
+    """
+    factory = FakeConnectionFactory(results=[ex_type], snapshot=False)
+    checked_out_at_cleanup = _record_cleanup(factory)
+    db_connection = DbConnection(factory, num_retries=1)
+
+    with pytest.raises(RuntimeError):
+        db_connection.execute_query(
+            "SELECT 1", snapshot=False, cleanup_queries=[_CLEANUP]
+        )
+    assert checked_out_at_cleanup == []
+
+
+@pytest.mark.parametrize(
+    ("fetch_error", "expected_error", "expected_cleanup"),
+    [
+        (TypeError("fetch failed"), TypeError, [True]),
+        (
+            pyexasol.ExaCommunicationError(MagicMock(), "fetch failed"),
+            RuntimeError,
+            [],
+        ),
+    ],
+)
+def test_db_connection_cleanup_after_fetch_error(
+    fetch_error, expected_error, expected_cleanup
+):
+    """
+    Tests that the cleanup query runs after a fetch error, unless the connection
+    has been closed, and the fetch error is raised.
+    """
+    factory = FakeConnectionFactory(results=[1], snapshot=False)
+    checked_out_at_cleanup = _record_cleanup(factory)
+    db_connection = DbConnection(factory, num_retries=2)
+
+    def fetch(statement):
+        raise fetch_error
+
+    with pytest.raises(expected_error):
+        db_connection.execute_query(
+            "SELECT 1", snapshot=False, fetch=fetch, cleanup_queries=[_CLEANUP]
+        )
+    assert checked_out_at_cleanup == expected_cleanup
+
+
+def test_db_connection_multiple_cleanup_queries():
+    """
+    Tests that all cleanup queries are executed, in order, after the queries, and
+    their statements closed.
+    """
+    factory = FakeConnectionFactory(results=[1, 2, 3], snapshot=False)
+    db_connection = DbConnection(factory, num_retries=2)
+
+    result = db_connection.execute_query(
+        "SELECT 1",
+        snapshot=False,
+        fetch=fetchval,
+        cleanup_queries=["CLEANUP 1", "CLEANUP 2"],
+    )
+    assert result == 1
+    assert [c.kwargs["query"] for c in factory.connection.execute.call_args_list] == [
+        "SELECT 1",
+        "CLEANUP 1",
+        "CLEANUP 2",
+    ]
+    for statement in factory.statements:
+        statement.close.assert_called()
+
+
+def test_db_connection_cleanup_once_after_retry():
+    """
+    Tests that, after a retried communication error, the cleanup query runs once, on
+    the connection that executed the queries.
+    """
+    factory = FakeConnectionFactory(
+        results=[pyexasol.ExaCommunicationError, 1], snapshot=False
+    )
+    checked_out_at_cleanup = _record_cleanup(factory)
+    db_connection = DbConnection(factory, num_retries=2)
+
+    result = db_connection.execute_query(
+        "SELECT 1", snapshot=False, fetch=fetchval, cleanup_queries=[_CLEANUP]
+    )
+    assert result == 1
+    assert checked_out_at_cleanup == [True]
+
+
+def test_db_connection_no_cleanup_by_default(snapshot):
+    factory = FakeConnectionFactory(results=[1], snapshot=snapshot)
+    checked_out_at_cleanup = _record_cleanup(factory)
+    db_connection = DbConnection(factory, num_retries=2)
+
+    db_connection.execute_query("SELECT 1", snapshot=snapshot, fetch=fetchval)
+    assert checked_out_at_cleanup == []
+
+
+def test_db_connection_discarded_without_disconnect_request():
+    """
+    Tests that a connection discarded after an error is closed without the
+    `disconnect` request, which is likely to fail on a broken connection.
+    """
+    factory = FakeConnectionFactory(
+        results=[pyexasol.ExaCommunicationError, 1], snapshot=False
+    )
+    db_connection = DbConnection(factory, num_retries=2)
+
+    result = db_connection.execute_query("SELECT 1", snapshot=False, fetch=fetchval)
+    assert result == 1
+    factory.connection.close.assert_called_once_with(disconnect=False)
+    assert factory.conn_state == [True, False]
+
+
+def test_db_connection_retry_survives_close_failure():
+    """
+    Tests that a failure to close the connection after a communication error
+    doesn't mask the error and stop the retry.
+    """
+    factory = FakeConnectionFactory(
+        results=[pyexasol.ExaCommunicationError, 1], snapshot=False
+    )
+    factory.connection.close.side_effect = OSError("close failed")
+    db_connection = DbConnection(factory, num_retries=2)
+
+    result = db_connection.execute_query("SELECT 1", snapshot=False, fetch=fetchval)
+    assert result == 1

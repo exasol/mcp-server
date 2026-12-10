@@ -103,6 +103,18 @@ tools that write files also reject paths with spaces or colons.
 
 ---
 
+## Session State
+
+Tool calls may run in different database sessions: the server reuses sessions, but can replace them at any time. Don't rely on session-level settings made with `execute_exasol_write_query` (`ALTER SESSION ...`, `OPEN SCHEMA ...`) in later calls:
+
+- qualify object names with the schema instead of opening a schema;
+- use explicit formats in the query (e.g. `TO_CHAR(d, 'YYYY-MM-DD')`) instead of `NLS_*` settings;
+- use `profile_exasol_query` for profiling; it always turns profiling off at the end.
+
+The preprocessor is the exception: the one set with `set_exasol_preprocessor` is kept where possible, but it can still be lost, so check it with `list_exasol_preprocessors()` before running queries that depend on it.
+
+---
+
 ## Preprocessors
 
 A preprocessor is a special UDF script that runs before each query, transforming the SQL before Exasol executes it. Use cases include macro expansion, automatic schema qualification, and audit logging.
