@@ -502,6 +502,7 @@ describe_exasol_system_table
 :Description:
     Provides full available information about the specified system table.
     Can be hidden globally via ``enable_dialect_tools`` in the settings (see :doc:`tool_setup`).
+    Not available when the column listing is disabled in the settings.
 
 :Parameters:
     - ``table_name``: name of the system table, as returned by ``list_exasol_system_tables``; the case doesn't matter
@@ -531,6 +532,7 @@ describe_exasol_statistics_table
 :Description:
     Provides full available information about the specified statistics table.
     Can be hidden globally via ``enable_dialect_tools`` in the settings (see :doc:`tool_setup`).
+    Not available when the column listing is disabled in the settings.
 
 :Parameters:
     - ``table_name``: name of the statistics table, as returned by ``list_exasol_statistics_tables``; the case doesn't matter

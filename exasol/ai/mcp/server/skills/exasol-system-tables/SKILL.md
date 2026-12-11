@@ -78,7 +78,7 @@ Use this to find what views or functions depend on a table before altering or dr
 
 ## Statistics Tables
 
-Statistics tables capture runtime performance metrics. Access them via the MCP tools `list_exasol_statistics_tables` and `describe_exasol_statistics_table`, or query them directly with `execute_exasol_query`.
+Statistics tables capture runtime performance metrics. Access them via the MCP tools `list_exasol_statistics_tables` and `describe_exasol_statistics_table` (the latter is not available when the column listing is disabled), or query them directly with `execute_exasol_query`.
 
 ### Session and Process Tables
 
