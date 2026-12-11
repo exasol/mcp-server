@@ -96,10 +96,17 @@ def str_to_list(s) -> list[str]:
 
 
 def str_to_str(s: str) -> str:
-    fields = str_to_list(s)
-    if fields:
-        return fields[0]
-    return ""
+    """
+    Converts a scalar string parameter. Unlike ``str_to_list``, the value is not
+    split at commas, and a quote that does not enclose the whole value is kept,
+    since the value may be a secret. As with a CSV field, surrounding whitespace is
+    removed, and so are enclosing double quotes, with doubled quotes between them
+    taken as one.
+    """
+    s = s.strip()
+    if len(s) >= 2 and s.startswith('"') and s.endswith('"'):
+        s = s[1:-1].replace('""', '"').strip()
+    return s
 
 
 def str_to_bool(s) -> bool:
