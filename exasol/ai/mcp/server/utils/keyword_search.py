@@ -72,8 +72,11 @@ def _clipped_k_means(points: np.ndarray, max_iters=100) -> np.ndarray:
     value spectrum. The normal k-means may not work well in this case.
     """
     labels = np.zeros_like(points, dtype=int)
-    # Need at least 2 points to do clustering
+    # Need at least 2 points to do clustering. A single point is in the top
+    # cluster only if it matched at least one keyword, i.e. has a non-zero score.
     if len(points) < 2:
+        if len(points) == 1 and np.isclose(points[0], 0):
+            labels[0] = 1
         return labels
     centroids = np.expand_dims(np.array([points.max(), points.mean()]), 1)
     prev_centroid = centroids[1, 0]

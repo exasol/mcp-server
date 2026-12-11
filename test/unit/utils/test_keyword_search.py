@@ -92,6 +92,7 @@ def test_get_match_scores_no_data(corpus):
         ([0.8] + [0.4] * 50 + [0.2] * 50, [0]),
         ([0.8, 0.7] + [0.4] * 50 + [0.2] * 50, [0, 1]),
         ([0.5], [0]),
+        ([0.0], []),
         ([0.0, 0.0, 0.0], []),
         ([0.9, 0.9, 0.9], [0, 1, 2]),
     ],
@@ -102,6 +103,7 @@ def test_get_match_scores_no_data(corpus):
         "one-outlier",
         "two-outliers",
         "single-point",
+        "single-zero-point",
         "all-zero",
         "all-good",
     ],
@@ -150,9 +152,14 @@ def test_top_score_indices_trivial(scores):
             ],
         ),
         (
+            [{"name": "supermarket", "comment": "pears on sale"}],
+            ["Apples", "Pears"],
+            [{"name": "supermarket", "comment": "pears on sale"}],
+        ),
+        (
             [{"name": "supermarket"}],
             ["Apples", "Pears"],
-            [{"name": "supermarket"}],
+            [],
         ),
         ([], ["Apples", "Pears"], []),
         (
@@ -176,7 +183,15 @@ def test_top_score_indices_trivial(scores):
             ],
         ),
     ],
-    ids=["camel cases", "underscores", "single-row", "no-data", "no-match", "all-tied"],
+    ids=[
+        "camel cases",
+        "underscores",
+        "single-row",
+        "single-row-no-match",
+        "no-data",
+        "no-match",
+        "all-tied",
+    ],
 )
 def test_keyword_filter(input_data, keywords, expected_output_data):
     output_data = keyword_filter(input_data, keywords)
