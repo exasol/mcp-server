@@ -16,3 +16,4 @@ only the list and find tools.
 * #377: Fixed `EXA_POOL_SIZE=0` breaking every query and leaking database sessions
 * #382: Fixed `describe_exasol_custom_functions` failing for functions whose parameters are declared with the optional `IN` keyword, and the describe tools returning quoted parameter names with escaped double quotes (`"a""b"` gave `a""b`)
 * #387: Fixed auth parameters that take a single value, such as client secrets, being truncated at a comma or losing a leading double quote
+* #390: Fixed the `find_*` tools returning the only candidate in scope as a match even when none of the keywords matched it
