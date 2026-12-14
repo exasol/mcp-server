@@ -1575,6 +1575,66 @@ def test_execute_query_table_operator_with_select_into(pyexasol_connection):
         )
 
 
+# Each query hides a statement that creates a table from a validator that reads the
+# comments or strings differently from the database. The first three have a text that
+# looks like an EMITS clause, but lies in a comment or a string literal for the
+# database. Their names are not quoted, because a double quote would end the quoted
+# "column name". The last one has nested block comments, which Exasol doesn't nest.
+_HIDDEN_CREATE_QUERIES = [
+    '/*EMITS ("*/ CREATE TABLE {table} (A INT) --" INT) */ SELECT 1 FROM DUAL',
+    '--EMITS ("\nCREATE TABLE {table} (A INT) /*" INT)\nSELECT 1 FROM DUAL --*/',
+    "SELECT 'EMITS (\"' A INTO TABLE {table} FROM DUAL --\" INT)' FROM DUAL",
+    "SELECT 1 AS A /* /* */ INTO TABLE {table} FROM DUAL -- */ FROM DUAL",
+]
+
+
+@pytest.mark.parametrize("row_limit", [None, 2])
+@pytest.mark.parametrize(
+    "query_template",
+    _HIDDEN_CREATE_QUERIES,
+    ids=["emits-block-comment", "emits-line-comment", "emits-string", "nested-comment"],
+)
+def test_execute_query_rejects_hidden_statement(
+    pyexasol_connection,
+    backend_aware_database_params,
+    db_schema_name,
+    query_template,
+    row_limit,
+):
+    """
+    Test that `execute_exasol_query` judges a query by the statement the database
+    executes, when the query hides another statement in what the validator could
+    read as a comment or a string. The statement must be rejected and no table
+    created.
+
+    The table is checked through a separate connection, because the server's one
+    may be closed after the error.
+    """
+    table_name = "HIDDEN_TABLE"
+    query = query_template.format(table=f"{db_schema_name}.{table_name}")
+    config = McpServerSettings(enable_read_query=True)
+    with pyexasol.connect(**backend_aware_database_params) as check_connection:
+        try:
+            with pytest.raises(ToolError):
+                run_tool(
+                    pyexasol_connection,
+                    config,
+                    tool_name="execute_exasol_query",
+                    query=query,
+                    row_limit=row_limit,
+                )
+            table_count = check_connection.execute(
+                "SELECT COUNT(*) FROM SYS.EXA_ALL_TABLES"
+                " WHERE TABLE_SCHEMA = {s} AND TABLE_NAME = {t}",
+                {"s": db_schema_name, "t": table_name},
+            ).fetchval()
+            assert int(table_count) == 0
+        finally:
+            check_connection.execute(
+                f'DROP TABLE IF EXISTS "{db_schema_name}"."{table_name}"'
+            )
+
+
 def test_profile_query_table_operator(pyexasol_connection):
     """
     Test that `profile_exasol_query` accepts the SELECTs combined with a table
