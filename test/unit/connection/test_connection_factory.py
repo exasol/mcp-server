@@ -952,6 +952,39 @@ def test_get_bucketfs_location(mock_infer_path, env, expected_kwargs) -> None:
     mock_infer_path.assert_called_with(**expected_kwargs)
 
 
+@pytest.mark.parametrize("host_env", [{}, {ENV_SAAS_HOST: ""}], ids=["unset", "empty"])
+@patch("exasol.bucketfs.path.get_database_id_by_name", return_value="my_saas_db_id")
+@patch("exasol.bucketfs.path.build_path")
+def test_get_bucketfs_location_saas_default_host(
+    mock_build_path, mock_get_db_id, host_env
+) -> None:
+    get_bucketfs_location(
+        {
+            ENV_SAAS_ACCOUNT_ID: "my_saas_account_id",
+            ENV_SAAS_PAT: "my_saas_pat",
+            ENV_SAAS_DATABASE_NAME: "my_saas_db",
+            **host_env,
+        }
+    )
+    mock_get_db_id.assert_called_once_with(
+        DEFAULT_SAAS_HOST, "my_saas_account_id", "my_saas_pat", "my_saas_db"
+    )
+    assert mock_build_path.call_args.kwargs["url"] == DEFAULT_SAAS_HOST
+    assert mock_build_path.call_args.kwargs["database_id"] == "my_saas_db_id"
+
+
+@pytest.mark.parametrize("pat_env", [{}, {ENV_SAAS_PAT: ""}], ids=["unset", "empty"])
+def test_get_bucketfs_location_saas_pat_header(pat_env) -> None:
+    env = {
+        ENV_SAAS_ACCOUNT_ID: "my_saas_account_id",
+        ENV_SAAS_PAT_HEADER: "x-api-key",
+        ENV_SAAS_DATABASE_NAME: "my_saas_db",
+        **pat_env,
+    }
+    with pytest.raises(ValueError, match=ENV_SAAS_PAT_HEADER):
+        get_bucketfs_location(env)
+
+
 def test_get_bucketfs_location_failure() -> None:
     with pytest.raises(Exception):
         get_bucketfs_location(
