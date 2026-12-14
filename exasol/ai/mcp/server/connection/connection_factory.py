@@ -480,10 +480,16 @@ def get_bucketfs_location(env: dict[str, Any]) -> bfs.path.PathLike:
     kwargs = {k.split("|")[0]: v for k, v in kwargs.items()}
     if saas_env_complete(env):
         kwargs["backend"] = "saas"
+        kwargs["url"] = env.get(ENV_SAAS_HOST) or DEFAULT_SAAS_HOST
+        if not env.get(ENV_SAAS_PAT):
+            raise ValueError(
+                f"The BucketFS tools require {ENV_SAAS_PAT}. They cannot be used "
+                f"with the PAT passed in a request header ({ENV_SAAS_PAT_HEADER})."
+            )
         # This code should be moved to the `bucketfs-python.build_path`.
         if "database_id" not in kwargs:
             kwargs["database_id"] = bfs.path.get_database_id_by_name(
-                env[ENV_SAAS_HOST],
+                kwargs["url"],
                 env[ENV_SAAS_ACCOUNT_ID],
                 env[ENV_SAAS_PAT],
                 env[ENV_SAAS_DATABASE_NAME],
