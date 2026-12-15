@@ -142,8 +142,7 @@ class ParameterParser(ABC):
         Checks if the parameter string indicates that the parameters are dynamic
         (variadic). This is designated with "...".
         """
-        params = params.lstrip()
-        return params == VARIADIC_MARKER
+        return params.strip() == VARIADIC_MARKER
 
     def parse_parameter_list(self, params: str) -> list[DBColumn]:
         """
@@ -264,7 +263,7 @@ class ScriptParameterParser(ParameterParser):
 
         # The parameter matching pattern should account for the possibility of the
         # variadic syntax: ...
-        dynamic_list_pattern = rf"(?:\s*...\s*|{parameter_list_pattern})"
+        dynamic_list_pattern = rf"(?:\s*\.\.\.\s*|{parameter_list_pattern})"
 
         output_pattern = (
             rf"EMITS\s*\((?P<{FUNCTION_EMITS}>{dynamic_list_pattern})\)\s*"

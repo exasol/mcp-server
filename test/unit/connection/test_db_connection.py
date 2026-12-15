@@ -141,11 +141,11 @@ def test_db_connection_execute_failure(snapshot):
 def test_db_connection_execute_retry_success(snapshot):
     """
     Tests the successful execution of a query after a number of retries, following
-    the transient/retryable errors (ExaCommunicationError, ExaAuthError).
+    the transient/retryable error (ExaCommunicationError).
     """
     results = [
         pyexasol.ExaCommunicationError,
-        pyexasol.ExaAuthError,
+        pyexasol.ExaCommunicationError,
         1,
     ]
     factory = FakeConnectionFactory(results=results, snapshot=snapshot)
@@ -157,21 +157,23 @@ def test_db_connection_execute_retry_success(snapshot):
 
 def test_db_connection_execute_retry_failure(snapshot):
     """
-    Tests that after retries are exhausted, the last error (ExaAuthError) is
+    Tests that after retries are exhausted, the last ExaCommunicationError is
     sanitized to a generic RuntimeError naming the error type, with the original
     exception preserved as __cause__.
     """
     results = [
         pyexasol.ExaCommunicationError,
-        pyexasol.ExaAuthError,
+        pyexasol.ExaCommunicationError,
         1,
     ]
     factory = FakeConnectionFactory(results=results, snapshot=snapshot)
     db_connection = DbConnection(factory, num_retries=2)
     with pytest.raises(RuntimeError) as exc_info:
         db_connection.execute_query("SELECT 1", snapshot=snapshot)
-    assert str(exc_info.value) == generic_db_error_message(pyexasol.ExaAuthError)
-    assert isinstance(exc_info.value.__cause__, pyexasol.ExaAuthError)
+    assert str(exc_info.value) == generic_db_error_message(
+        pyexasol.ExaCommunicationError
+    )
+    assert isinstance(exc_info.value.__cause__, pyexasol.ExaCommunicationError)
 
 
 def test_db_connection_execute_runtime_error_not_retried(snapshot):
@@ -190,7 +192,7 @@ def test_db_connection_execute_runtime_error_not_retried(snapshot):
     db_connection = DbConnection(factory, num_retries=3)
     with pytest.raises(RuntimeError) as exc_info:
         db_connection.execute_query("SELECT 1", snapshot=snapshot)
-    assert str(exc_info.value) == generic_db_error_message(pyexasol.ExaRuntimeError)
+    assert str(exc_info.value) == "error"
     assert isinstance(exc_info.value.__cause__, pyexasol.ExaRuntimeError)
     assert factory.connection.is_closed is True
     assert factory.conn_state == []
@@ -211,8 +213,28 @@ def test_db_connection_execute_runtime_error_survives_close_failure(snapshot):
     db_connection = DbConnection(factory, num_retries=3)
     with pytest.raises(RuntimeError) as exc_info:
         db_connection.execute_query("SELECT 1", snapshot=snapshot)
-    assert str(exc_info.value) == generic_db_error_message(pyexasol.ExaRuntimeError)
+    assert str(exc_info.value) == "error"
     assert isinstance(exc_info.value.__cause__, pyexasol.ExaRuntimeError)
+
+
+def test_db_connection_runtime_error_detail_preserved(snapshot):
+    """
+    Tests that the `.message` of an ExaRuntimeError, e.g. naming the duplicate
+    columns, is passed to the caller, without the connection details that are in the
+    generic ExaError `__str__` output.
+    """
+    factory = FakeConnectionFactory(results=[1], snapshot=snapshot)
+    text = "Duplicate column names in result set: ID"
+    error = pyexasol.ExaRuntimeError(factory.connection, text)
+    if snapshot:
+        factory.connection.meta.execute_snapshot.side_effect = error
+    else:
+        factory.connection.execute.side_effect = error
+    db_connection = DbConnection(factory)
+    with pytest.raises(RuntimeError) as exc_info:
+        db_connection.execute_query("SELECT 1", snapshot=snapshot)
+    assert str(exc_info.value) == text
+    assert exc_info.value.__cause__ is error
 
 
 @pytest.mark.parametrize(

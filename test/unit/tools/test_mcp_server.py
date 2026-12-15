@@ -1215,12 +1215,18 @@ def test_build_current_preprocessor_query():
     assert sql == expected
 
 
-def test_build_set_preprocessor_query():
-    sql = _build_set_preprocessor_query("MY_SCHEMA", "MY_PREPROCESSOR")
-    assert (
-        sql
-        == 'ALTER SESSION SET SQL_PREPROCESSOR_SCRIPT = "MY_SCHEMA"."MY_PREPROCESSOR"'
-    )
+@pytest.mark.parametrize(
+    ("schema_name", "script_name", "expected_name"),
+    [
+        ("MY_SCHEMA", "MY_PREPROCESSOR", '"MY_SCHEMA"."MY_PREPROCESSOR"'),
+        ("my_Schema", "my_Preprocessor", '"my_Schema"."my_Preprocessor"'),
+        ('MY"SCHEMA', 'MY"PREPROCESSOR"', '"MY""SCHEMA"."MY""PREPROCESSOR"""'),
+    ],
+    ids=["upper-case", "mixed-case", "double-quotes"],
+)
+def test_build_set_preprocessor_query(schema_name, script_name, expected_name):
+    sql = _build_set_preprocessor_query(schema_name, script_name)
+    assert sql == f"ALTER SESSION SET SQL_PREPROCESSOR_SCRIPT = {expected_name}"
 
 
 def test_create_query_elicitation_type():

@@ -457,6 +457,20 @@ def test_script_extract_parameters(script_parameter_parser, info, expected_resul
     assert result.usage
 
 
+@pytest.mark.parametrize(
+    ("params", "expected_result"),
+    [
+        ("...", True),
+        (" ... ", True),
+        ("", False),
+        ("abc", False),
+        ("a INT", False),
+    ],
+)
+def test_is_variadic(script_parameter_parser, params, expected_result):
+    assert script_parameter_parser.is_variadic(params) is expected_result
+
+
 def test_script_extract_parameters_escaped_quotes(script_parameter_parser):
     # The SCRIPT_TEXT header as Exasol stores it for
     # ("a""b" INT) EMITS ("c""d" INT).
@@ -510,8 +524,32 @@ def test_script_extract_parameters_escaped_quotes(script_parameter_parser):
                     ...
         """),
         ),
+        (
+            "RETURNS",
+            dedent("""
+                CREATE PYTHON3 SCALAR SCRIPT MySchema.GetSkyHooks(abc)
+                RETURNS INT AS
+                def run(ctx):
+                    ...
+            """),
+        ),
+        (
+            "EMITS",
+            dedent("""
+                CREATE PYTHON3 SCALAR SCRIPT MySchema.GetSkyHooks()
+                EMITS (x+y) AS
+                def run(ctx):
+                    ...
+            """),
+        ),
     ],
-    ids=["no-input", "no-return", "no-emit"],
+    ids=[
+        "no-input",
+        "no-return",
+        "no-emit",
+        "three-char-input",
+        "three-char-emit",
+    ],
 )
 def test_script_extract_parameters_error(
     script_parameter_parser, result_type, invalid_text

@@ -252,10 +252,11 @@ Enable verbose database errors
 
 By default, the error message returned to the client for a failed database operation is
 sanitized (see the Error Handling section in :doc:`tool_list`). Errors in the query itself,
-such as a syntax error, include the original database error text. All other database errors,
-for example a failure to connect or to authenticate, are replaced with a generic message that
-only names the error type, e.g. ``ExaConnectionFailedError`` or ``ExaAuthError``. The full
-error details are written to the server log at the WARNING level.
+such as a syntax error, or in its result, such as duplicate column names, include the original
+error text. All other database errors, for example a failure to connect or to authenticate,
+are replaced with a generic message that only names the error type, e.g.
+``ExaConnectionFailedError`` or ``ExaAuthError``. The full error details are written to the
+server log at the WARNING level.
 
 To help with troubleshooting, the error type and the full error text can be returned to
 the client instead:
@@ -291,6 +292,11 @@ The settings include the following properties:
 
 * ``enable``: a boolean flag that enables or disables the listing.
 * ``like_pattern``: filters the output by applying the specified SQL LIKE condition to the object name.
+  In the pattern, ``%`` matches any number of characters and ``_`` matches any single character.
+  For example, ``MY_SCHEMA`` also matches ``MYXSCHEMA``. To match an underscore literally, escape
+  it with a backslash. The backslash must be doubled in a json settings file: ``MY\\_SCHEMA``, and
+  doubled again if the settings are given inline, as an escaped json text in the MCP Client
+  configuration file: ``MY\\\\_SCHEMA``.
 * ``regexp_pattern``: filters the output by matching the object name with the specified regular expression.
 
 In the following example, the listing of schemas is limited to only one schema,
@@ -301,10 +307,10 @@ limited to tables with certain name pattern.
 
     {
         "schemas": {
-            "like_pattern": "MY_SCHEMA"
+            "like_pattern": "MY\\_SCHEMA"
         },
         "tables": {
-            "like_pattern": "MY_TABLE%"
+            "like_pattern": "MY\\_TABLE%"
         },
         "functions": {
             "enable": false
@@ -371,7 +377,7 @@ using another environment variable - ``EXA_MCP_SETTINGS``:
             "EXA_DSN": "my-dsn",
             "EXA_USER": "my-user-name",
             "EXA_PASSWORD": "my-password",
-            "EXA_MCP_SETTINGS": "{\"schemas\": {\"like_pattern\": \"MY_SCHEMA\"}"
+            "EXA_MCP_SETTINGS": "{\"schemas\": {\"like_pattern\": \"MY_SCHEMA\"}}"
         }
     }
 
