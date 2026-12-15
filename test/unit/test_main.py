@@ -46,7 +46,10 @@ from exasol.ai.mcp.server.setup.generic_auth import (
     exa_parameter_env_name,
     exa_provider_name,
 )
-from exasol.ai.mcp.server.setup.server_settings import McpServerSettings
+from exasol.ai.mcp.server.setup.server_settings import (
+    McpServerSettings,
+    MetaSettings,
+)
 from exasol.ai.mcp.server.tools.mcp_server import ExasolMCPServer
 from exasol.ai.mcp.server.version import __version__
 
@@ -374,6 +377,35 @@ def test_register_tools_dialect_tools_disabled() -> None:
         p_bfc.assert_not_called()
         p_lbf.assert_not_called()
         p_dbf.assert_not_called()
+
+
+def test_register_tools_dialect_describe_tables_need_columns() -> None:
+    # describe_system_table/describe_statistics_table delegate to describe_tables,
+    # which fails when the column listing is disabled.
+    config = McpServerSettings(columns=MetaSettings(enable=False))
+    with (
+        patch("exasol.ai.mcp.server.main._register_list_system_tables") as p_lsy,
+        patch("exasol.ai.mcp.server.main._register_describe_system_table") as p_dsy,
+        patch("exasol.ai.mcp.server.main._register_list_statistics_tables") as p_lst2,
+        patch("exasol.ai.mcp.server.main._register_describe_statistics_table") as p_dst,
+        patch("exasol.ai.mcp.server.main._register_list_sql_types") as p_lst,
+        patch("exasol.ai.mcp.server.main._register_list_keywords") as p_lk,
+        patch(
+            "exasol.ai.mcp.server.main._register_builtin_function_categories"
+        ) as p_bfc,
+        patch("exasol.ai.mcp.server.main._register_list_builtin_functions") as p_lbf,
+        patch("exasol.ai.mcp.server.main._register_describe_builtin_function") as p_dbf,
+    ):
+        register_tools(MagicMock(), config)
+        p_lsy.assert_called_once()
+        p_lst2.assert_called_once()
+        p_lst.assert_called_once()
+        p_lk.assert_called_once()
+        p_bfc.assert_called_once()
+        p_lbf.assert_called_once()
+        p_dbf.assert_called_once()
+        p_dsy.assert_not_called()
+        p_dst.assert_not_called()
 
 
 @pytest.mark.parametrize("query_result_format", ["tabular", "dict"])

@@ -120,6 +120,10 @@ disable them, set ``enable_dialect_tools`` to false:
         "enable_dialect_tools": false
     }
 
+The ``describe_exasol_system_table`` and ``describe_exasol_statistics_table`` tools also
+need the column description feature (``columns.enable``, which is the default). They are
+not available when it is disabled.
+
 Hide list or find tools
 -----------------------
 
