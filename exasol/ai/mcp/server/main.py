@@ -446,9 +446,12 @@ def register_tools(mcp_server: ExasolMCPServer, config: McpServerSettings) -> No
     if config.enable_dialect_tools:
         _register_list_sql_types(mcp_server)
         _register_list_system_tables(mcp_server)
-        _register_describe_system_table(mcp_server)
         _register_list_statistics_tables(mcp_server)
-        _register_describe_statistics_table(mcp_server)
+        if config.columns.enable:
+            # These tools delegate to describe_tables, which honours the
+            # columns setting.
+            _register_describe_system_table(mcp_server)
+            _register_describe_statistics_table(mcp_server)
         _register_list_keywords(mcp_server)
         _register_builtin_function_categories(mcp_server)
         _register_list_builtin_functions(mcp_server)
