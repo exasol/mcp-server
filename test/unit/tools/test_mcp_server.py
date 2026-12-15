@@ -173,86 +173,165 @@ _S1 = 'SELECT "A" FROM "S"."T1"'
 _S2 = 'SELECT "B" FROM "S"."T2"'
 _S_INTO = 'SELECT "B" INTO TABLE "S"."T3" FROM "S"."T2"'
 
+# The queries below have a text that looks like an EMITS clause, but lies in a comment
+# or a string literal for the database. The quoted "column name" in it contains comment
+# markers or quotes. Removing this text as a whole would change where a comment or
+# a string ends, and so make the statement that the database executes look like
+# a plain SELECT. The names in the hidden statements are not quoted, because a double
+# quote would end the quoted "column name".
+_EMITS_HIDES_CREATE_IN_BLOCK_COMMENT = (
+    '/*EMITS ("*/ CREATE TABLE T3 (A INT) --" INT) */ SELECT 1 FROM DUAL'
+)
+_EMITS_HIDES_CREATE_IN_LINE_COMMENT = (
+    '--EMITS ("\nCREATE TABLE T3 (A INT) /*" INT)\nSELECT 1 FROM DUAL --*/'
+)
+_EMITS_HIDES_SELECT_INTO_IN_STRING = (
+    "SELECT 'EMITS (\"' A INTO TABLE T3 FROM DUAL --\" INT)' FROM DUAL"
+)
+
+# Exasol ends a block comment at the first "*/", so it executes a SELECT INTO here.
+# A validator that nests the block comments would see a plain SELECT.
+_NESTED_COMMENT_HIDES_SELECT_INTO = (
+    'SELECT 1 AS "A" /* /* */ INTO TABLE "S"."T3" FROM DUAL -- */ FROM DUAL'
+)
+
 
 @pytest.mark.parametrize(
     ["query", "expected_result"],
     [
-        (sample_select_query(), True),
-        (sample_select_into_query(), False),
-        (sample_insert_query(), False),
-        (sample_merge_query(), False),
-        (sample_create_table_query(), False),
-        (sample_export_query(), False),
-        (sample_select_udf_emits_query(), True),
-        (sample_invalid_query(), False),
-        (f"{_S1} UNION ALL {_S2}", True),
-        (f"{_S1} UNION {_S2}", True),
-        (f"{_S1} INTERSECT {_S2}", True),
-        (f"{_S1} MINUS {_S2}", True),
-        (f"{_S1} EXCEPT {_S2}", True),
-        (f"{_S1} UNION ALL {_S2} INTERSECT {_S1} MINUS {_S2}", True),
-        (f"({_S1})", True),
-        (f"({_S1}) UNION ALL ({_S2}) ORDER BY 1 LIMIT 4", True),
-        (f"({_S1} ORDER BY 1 LIMIT 4) MINUS ({_S2})", True),
-        (f'WITH "C" AS ({_S1}) SELECT * FROM "C" UNION ALL {_S2}', True),
-        (f'WITH "C" AS ({_S1}) (SELECT * FROM "C") UNION ALL ({_S2})', True),
-        (f'({_S1}) UNION ALL (WITH "C" AS ({_S2}) SELECT * FROM "C")', True),
-        ("SELECT 'MINUS' AS \"MINUS\" FROM DUAL", True),
-        (f"{_S_INTO} UNION ALL {_S1}", False),
-        (f"{_S1} UNION ALL {_S_INTO}", False),
-        (f"({_S1}) MINUS ({_S_INTO})", False),
-        (f"({_S_INTO})", False),
-        (f'WITH "C" AS ({_S1}) SELECT * INTO TABLE "S"."T3" FROM "C"', False),
-        (f"SELECT * FROM ({_S_INTO})", False),
-        (f'INSERT INTO "S"."T3" {_S1} UNION ALL {_S2}', False),
-        (f"{_S1} UNION DISTINCT {_S2}", True),
-        (f"{_S1};", True),
-        (f"{_S1};;", True),
-        (f"{_S1}; -- comment", True),
-        ("SELECT ';' FROM DUAL", True),
-        (f"{_S1}; {_S2}", False),
-        (f'{_S1}; DELETE FROM "S"."T1"', False),
-        ("", False),
-        ("SELECT 'abc", False),
-    ],
-    ids=[
-        "select",
-        "select-into",
-        "insert",
-        "merge",
-        "create-table",
-        "export",
-        "select-udf-emits",
-        "invalid",
-        "union-all",
-        "union",
-        "intersect",
-        "minus",
-        "except",
-        "mixed-table-operators",
-        "parenthesised-select",
-        "table-operator-order-by-limit",
-        "operand-order-by-limit",
-        "cte-union",
-        "cte-parenthesised-operands",
-        "cte-in-operand",
-        "minus-literal-and-identifier",
-        "select-into-left-operand",
-        "select-into-right-operand",
-        "select-into-parenthesised-operand",
-        "parenthesised-select-into",
-        "cte-select-into",
-        "select-into-in-subquery",
-        "insert-union",
-        "union-distinct",
-        "trailing-semicolon",
-        "double-semicolon",
-        "trailing-comment",
-        "semicolon-in-literal",
-        "two-selects",
-        "select-and-delete",
-        "empty",
-        "unterminated-string",
+        pytest.param(sample_select_query(), True, id="select"),
+        pytest.param(sample_select_into_query(), False, id="select-into"),
+        pytest.param(sample_insert_query(), False, id="insert"),
+        pytest.param(sample_merge_query(), False, id="merge"),
+        pytest.param(sample_create_table_query(), False, id="create-table"),
+        pytest.param(sample_export_query(), False, id="export"),
+        pytest.param(sample_select_udf_emits_query(), True, id="select-udf-emits"),
+        pytest.param(sample_invalid_query(), False, id="invalid"),
+        pytest.param(f"{_S1} UNION ALL {_S2}", True, id="union-all"),
+        pytest.param(f"{_S1} UNION {_S2}", True, id="union"),
+        pytest.param(f"{_S1} INTERSECT {_S2}", True, id="intersect"),
+        pytest.param(f"{_S1} MINUS {_S2}", True, id="minus"),
+        pytest.param(f"{_S1} EXCEPT {_S2}", True, id="except"),
+        pytest.param(
+            f"{_S1} UNION ALL {_S2} INTERSECT {_S1} MINUS {_S2}",
+            True,
+            id="mixed-table-operators",
+        ),
+        pytest.param(f"({_S1})", True, id="parenthesised-select"),
+        pytest.param(
+            f"({_S1}) UNION ALL ({_S2}) ORDER BY 1 LIMIT 4",
+            True,
+            id="table-operator-order-by-limit",
+        ),
+        pytest.param(
+            f"({_S1} ORDER BY 1 LIMIT 4) MINUS ({_S2})",
+            True,
+            id="operand-order-by-limit",
+        ),
+        pytest.param(
+            f'WITH "C" AS ({_S1}) SELECT * FROM "C" UNION ALL {_S2}',
+            True,
+            id="cte-union",
+        ),
+        pytest.param(
+            f'WITH "C" AS ({_S1}) (SELECT * FROM "C") UNION ALL ({_S2})',
+            True,
+            id="cte-parenthesised-operands",
+        ),
+        pytest.param(
+            f'({_S1}) UNION ALL (WITH "C" AS ({_S2}) SELECT * FROM "C")',
+            True,
+            id="cte-in-operand",
+        ),
+        pytest.param(
+            "SELECT 'MINUS' AS \"MINUS\" FROM DUAL",
+            True,
+            id="minus-literal-and-identifier",
+        ),
+        pytest.param(
+            f"{_S_INTO} UNION ALL {_S1}", False, id="select-into-left-operand"
+        ),
+        pytest.param(
+            f"{_S1} UNION ALL {_S_INTO}", False, id="select-into-right-operand"
+        ),
+        pytest.param(
+            f"({_S1}) MINUS ({_S_INTO})", False, id="select-into-parenthesised-operand"
+        ),
+        pytest.param(f"({_S_INTO})", False, id="parenthesised-select-into"),
+        pytest.param(
+            f'WITH "C" AS ({_S1}) SELECT * INTO TABLE "S"."T3" FROM "C"',
+            False,
+            id="cte-select-into",
+        ),
+        pytest.param(f"SELECT * FROM ({_S_INTO})", False, id="select-into-in-subquery"),
+        pytest.param(
+            f'INSERT INTO "S"."T3" {_S1} UNION ALL {_S2}', False, id="insert-union"
+        ),
+        pytest.param(f"{_S1} UNION DISTINCT {_S2}", True, id="union-distinct"),
+        pytest.param(f"{_S1};", True, id="trailing-semicolon"),
+        pytest.param(f"{_S1};;", True, id="double-semicolon"),
+        pytest.param(f"{_S1}; -- comment", True, id="trailing-comment"),
+        pytest.param("SELECT ';' FROM DUAL", True, id="semicolon-in-literal"),
+        pytest.param(f"{_S1}; {_S2}", False, id="two-selects"),
+        pytest.param(f'{_S1}; DELETE FROM "S"."T1"', False, id="select-and-delete"),
+        pytest.param("", False, id="empty"),
+        pytest.param("SELECT 'abc", False, id="unterminated-string"),
+        pytest.param(
+            _EMITS_HIDES_CREATE_IN_BLOCK_COMMENT,
+            False,
+            id="emits-hides-create-in-block-comment",
+        ),
+        pytest.param(
+            _EMITS_HIDES_CREATE_IN_LINE_COMMENT,
+            False,
+            id="emits-hides-create-in-line-comment",
+        ),
+        pytest.param(
+            _EMITS_HIDES_SELECT_INTO_IN_STRING,
+            False,
+            id="emits-hides-select-into-in-string",
+        ),
+        pytest.param(
+            'SELECT \'EMITS ("--" INT)\' AS "A" FROM DUAL', True, id="emits-in-string"
+        ),
+        pytest.param(
+            'SELECT 1 AS "EMITS (""/*"" INT)" FROM DUAL',
+            True,
+            id="emits-in-quoted-identifier",
+        ),
+        pytest.param(
+            'SELECT 1 FROM DUAL /* EMITS ("x" INT) */', True, id="emits-in-comment"
+        ),
+        pytest.param(
+            'SELECT "U"(1) emits ("x" INT) FROM DUAL', True, id="emits-lowercase"
+        ),
+        pytest.param(
+            "SELECT 1 FROM DUAL EMITS (;DELETE FROM T3;)",
+            False,
+            id="emits-not-column-list",
+        ),
+        pytest.param("SELECT 1 FROM DUAL EMITS (x INT", False, id="emits-unclosed"),
+        pytest.param(
+            f'SELECT "U"(1) EMITS (x INT) FROM DUAL UNION ALL {_S1}',
+            True,
+            id="emits-union",
+        ),
+        pytest.param(
+            'SELECT "U"(1) EMITS (x INT) INTO TABLE "S"."T3" FROM DUAL',
+            False,
+            id="emits-select-into",
+        ),
+        pytest.param(
+            _NESTED_COMMENT_HIDES_SELECT_INTO,
+            False,
+            id="nested-comment-hides-select-into",
+        ),
+        pytest.param(
+            "SELECT 1 /* a /* b */ FROM DUAL", True, id="comment-opener-in-comment"
+        ),
+        pytest.param(
+            "SELECT 1 /* a /* b */ c */ FROM DUAL", False, id="nested-comment"
+        ),
     ],
 )
 def test_validate_select_query(query, expected_result):

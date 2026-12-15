@@ -8,6 +8,7 @@ only the list and find tools.
 
 ## Bug Fixes
 
+* #363: Fixed the read query validator checking a different statement from the one the database executes
 * #364: Fixed the `describe_*` tools merging objects whose names differ only in case, by matching the names exactly when retrieving a specific object
 * #373: Fixed a failed `profile_exasol_query` leaving profiling on in the pooled session.
   The tool now always turns profiling off at the end, also if it was on before (a

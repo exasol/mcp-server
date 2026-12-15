@@ -28,7 +28,10 @@ from sqlglot.errors import (
     ParseError,
     TokenError,
 )
-from sqlglot.tokens import TokenType
+from sqlglot.tokens import (
+    Token,
+    TokenType,
+)
 from starlette.responses import JSONResponse
 
 from exasol.ai.mcp.server.connection.db_connection import (
@@ -241,12 +244,6 @@ def create_query_elicitation_type(query: str) -> type[BaseModel]:
     return QueryElicitation
 
 
-@cache
-def _get_emits_pattern() -> re.Pattern:
-    pattern = rf"EMITS\s*\({parameter_list_pattern}\)"
-    return re.compile(pattern, flags=regex_flags)
-
-
 class ExtendedExasolDialect(Exasol):
     """
     The SQLGlot Exasol dialect, extended with the Exasol syntax that SQLGlot misses.
@@ -254,7 +251,15 @@ class ExtendedExasolDialect(Exasol):
     """
 
     class Tokenizer(Exasol.Tokenizer):
-        """Adds the Exasol keywords missing in the SQLGlot Exasol tokenizer."""
+        """
+        Adds the Exasol keywords missing in the SQLGlot Exasol tokenizer, and reads
+        the comments the way Exasol does.
+        """
+
+        # Exasol doesn't nest block comments: a comment ends at the first "*/".
+        # Otherwise, the server would see different comment boundaries from the
+        # database's, and could validate a different statement from the executed one.
+        NESTED_COMMENTS = False
 
         KEYWORDS = {
             **Exasol.Tokenizer.KEYWORDS,
@@ -269,6 +274,59 @@ UNPARSABLE_QUERY_MESSAGE = (
     "the query validator does not support."
 )
 MULTIPLE_STATEMENTS_MESSAGE = "The query must be a single statement."
+
+
+@cache
+def _get_emits_pattern() -> re.Pattern:
+    """The RE pattern of an EMITS clause with the list of the output columns."""
+    pattern = rf"EMITS\s*\({parameter_list_pattern}\)"
+    return re.compile(pattern, flags=regex_flags)
+
+
+def _match_parens(tokens: list[Token]) -> dict[int, int]:
+    """
+    Maps the index of each opening parenthesis token to the index of the token that
+    closes it. An opening parenthesis that is never closed is not in the map.
+    """
+    matches: dict[int, int] = {}
+    open_indices: list[int] = []
+    for index, token in enumerate(tokens):
+        if token.token_type == TokenType.L_PAREN:
+            open_indices.append(index)
+        elif token.token_type == TokenType.R_PAREN and open_indices:
+            matches[open_indices.pop()] = index
+    return matches
+
+
+def _remove_emits_clauses(query: str) -> str:
+    """
+    Removes the EMITS clauses of the variadic UDF calls, which SQLGlot doesn't
+    understand, so that the rest of the query can be parsed.
+
+    The clauses are found in the query tokens, not in the raw text. An EMITS inside
+    a comment, a string literal or a quoted identifier is not a token, so it stays.
+    A clause runs from the EMITS keyword to its closing parenthesis, and is removed
+    only if it is a list of the output columns. It is replaced with a space. This
+    cuts only whole tokens and doesn't glue the neighbouring ones together, so the
+    rest of the query reads the same as before, e.g. no comment or string starts or
+    ends elsewhere.
+    """
+    tokens = ExtendedExasolDialect().tokenize(query)
+    paren_matches = _match_parens(tokens)
+    spans: list[tuple[int, int]] = []
+    for index, token in enumerate(tokens):
+        close_index = paren_matches.get(index + 1)
+        if (
+            token.token_type == TokenType.VAR
+            and token.text.upper() == "EMITS"
+            and close_index is not None
+        ):
+            start, end = token.start, tokens[close_index].end + 1
+            if _get_emits_pattern().fullmatch(query, start, end):
+                spans.append((start, end))
+    for start, end in reversed(spans):
+        query = f"{query[:start]} {query[end:]}"
+    return query
 
 
 def _parse_statements(query: str) -> list[exp.Expression]:
@@ -312,14 +370,8 @@ def validate_select_query(query: str) -> None:
     combined with the table operators. Declines any other types of statements
     including the SELECT INTO. Raises a ValueError if the query is not accepted.
     """
-
-    # Here is a fix for the SQLGlot deficiency in understanding the syntax of variadic
-    # emit UDF. The EMITS clause in the SELECT statement is currently not recognised.
-    # To let SQLGlot validate the query, this clause must be pinched away.
-    query = _get_emits_pattern().sub("", query)
-
     try:
-        statements = _parse_statements(query)
+        statements = _parse_statements(_remove_emits_clauses(query))
     except (ParseError, TokenError) as e:
         raise ValueError(UNPARSABLE_QUERY_MESSAGE) from e
     if len(statements) > 1:
