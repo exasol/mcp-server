@@ -22,3 +22,7 @@ only the list and find tools.
 * #387: Fixed auth parameters that take a single value, such as client secrets, being truncated at a comma or losing a leading double quote
 * #390: Fixed the `find_*` tools returning the only candidate in scope as a match even when none of the keywords matched it
 * #393: Fixed a number of minor issues in the UDF parsing, database error reporting and documentation
+
+## Refactoring
+
+* #395: Switched the release workflow to PyPI Trusted Publishing and updated the python-toolbox to version 14

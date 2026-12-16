@@ -2081,14 +2081,14 @@ urllib3 = ">=2.6.3,<3"
 
 [[package]]
 name = "exasol-toolbox"
-version = "12.0.0"
+version = "14.0.1"
 description = "Your one-stop solution for managing all standard tasks and core workflows of your Python project."
 optional = false
-python-versions = "<4.0,>=3.11"
+python-versions = "<4.0,>=3.11.5"
 groups = ["dev"]
 files = [
-    {file = "exasol_toolbox-12.0.0-py3-none-any.whl", hash = "sha256:d92911a810f137f0bf6b893e235a26c59ee6ffb0f9fd649aa4221f088c5bbe0b"},
-    {file = "exasol_toolbox-12.0.0.tar.gz", hash = "sha256:82ace0500fa033755ac8350ba58862d25f511307a3b5a819fc6f49f3af0bf627"},
+    {file = "exasol_toolbox-14.0.1-py3-none-any.whl", hash = "sha256:48a96a1a89ecdf8ecf1576a2f80badbf433ffadb86de6598a12e7c215796331f"},
+    {file = "exasol_toolbox-14.0.1.tar.gz", hash = "sha256:412175edc974bd91e20b89c455c8a4415bf61c3d0d3677c1a96cdc74ff7f64d8"},
 ]
 
 [package.dependencies]
@@ -2103,6 +2103,7 @@ jinja2 = ">=3.1.6,<4"
 mypy = ">=0.971"
 myst-parser = ">=2.0.0,<4"
 nox = ">=2022.8.7"
+packaging = ">=26.4"
 pip-audit = ">=2.10,<3"
 pip-licenses = ">=5.0.0,<6"
 pluggy = ">=1.5.0,<2"
@@ -2264,14 +2265,14 @@ server = ["beartype (>=0.23.0rc2) ; python_version >= \"3.15\"", "certifi (>=202
 
 [[package]]
 name = "filelock"
-version = "4.2.9"
+version = "4.6.1"
 description = "A platform independent file lock."
 optional = false
 python-versions = ">=3.11"
 groups = ["dev"]
 files = [
-    {file = "filelock-4.2.9-py3-none-any.whl", hash = "sha256:a379c50a729e5b68c8519a4d26489f755d9769960a236ecd838190e2a78db2e9"},
-    {file = "filelock-4.2.9.tar.gz", hash = "sha256:96530b7c538d4ea08493ab067247aab7948c54d8cd622cce711c97cccc5d9896"},
+    {file = "filelock-4.6.1-py3-none-any.whl", hash = "sha256:0f1ee9110f1af1516e3261b747b6b0e37329f441130399837c305e1d1344a091"},
+    {file = "filelock-4.6.1.tar.gz", hash = "sha256:b72b07931ad7e6033dd8c056d539727a97ada691de0b78cdc4c6cdc917fcc5c0"},
 ]
 
 [[package]]
@@ -5025,14 +5026,14 @@ test = ["pytest"]
 
 [[package]]
 name = "packaging"
-version = "26.3"
+version = "26.4"
 description = "Core utilities for Python packages"
 optional = false
-python-versions = ">=3.9"
+python-versions = ">=3.10"
 groups = ["main", "dev"]
 files = [
-    {file = "packaging-26.3-py3-none-any.whl", hash = "sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c"},
-    {file = "packaging-26.3.tar.gz", hash = "sha256:94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79"},
+    {file = "packaging-26.4-py3-none-any.whl", hash = "sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2"},
+    {file = "packaging-26.4.tar.gz", hash = "sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a"},
 ]
 
 [[package]]
@@ -8921,4 +8922,4 @@ redis = ["redis"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11.5,<3.15"
-content-hash = "f115c3e9d4fcbb6c21dccb14b184c9233109379cf2aec2b3b1c27bee6c48b30a"
+content-hash = "9c0a5288b02257208130ca143807d2768fbbdf203fa5e4f796bb91eaa90a98f9"
