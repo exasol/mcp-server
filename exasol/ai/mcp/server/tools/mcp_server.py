@@ -643,9 +643,12 @@ def _build_current_preprocessor_query() -> str:
 
 
 def _build_set_preprocessor_query(schema_name: str, script_name: str) -> str:
-    return (
-        f'ALTER SESSION SET SQL_PREPROCESSOR_SCRIPT = "{schema_name}"."{script_name}"'
+    # Currently, the ALTER SESSION query is not supported by SQLGlot.
+    schema_id, script_id = (
+        exp.Identifier(this=name, quoted=True).sql(dialect="exasol")
+        for name in (schema_name, script_name)
     )
+    return f"ALTER SESSION SET SQL_PREPROCESSOR_SCRIPT = {schema_id}.{script_id}"
 
 
 def _db_table_name(schema_name: str, table_name: str) -> str:

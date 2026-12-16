@@ -10,6 +10,7 @@ only the list and find tools.
 
 * #363: Fixed the read query validator checking a different statement from the one the database executes
 * #364: Fixed the `describe_*` tools merging objects whose names differ only in case, by matching the names exactly when retrieving a specific object
+* #365: Fixed `set_exasol_preprocessor` failing for schema and script names containing double quotes
 * #373: Fixed a failed `profile_exasol_query` leaving profiling on in the pooled session.
   The tool now always turns profiling off at the end, also if it was on before (a
   change from #223)
@@ -20,3 +21,4 @@ only the list and find tools.
 * #385: Fixed `describe_exasol_system_table` and `describe_exasol_statistics_table` being listed but always failing when the column listing is disabled; they are no longer registered in that case
 * #387: Fixed auth parameters that take a single value, such as client secrets, being truncated at a comma or losing a leading double quote
 * #390: Fixed the `find_*` tools returning the only candidate in scope as a match even when none of the keywords matched it
+* #393: Fixed a number of minor issues in the UDF parsing, database error reporting and documentation

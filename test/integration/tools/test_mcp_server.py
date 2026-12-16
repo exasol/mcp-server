@@ -6,7 +6,6 @@ import pyexasol
 import pytest
 from fastmcp.exceptions import ToolError
 
-from exasol.ai.mcp.server.connection.db_connection import generic_db_error_message
 from exasol.ai.mcp.server.setup.server_settings import (
     McpServerSettings,
     MetaListSettings,
@@ -1277,8 +1276,8 @@ def test_execute_query_rejects_duplicate_columns(
     pyexasol itself refuses to return a result set with two identically-named
     columns (e.g. the same column selected twice), regardless of fetch format - see
     `ExaStatement._check_duplicate_col_names`, which runs unconditionally as part of
-    statement execution. The tool can only surface this as a sanitized error, not
-    work around it.
+    statement execution. The tool can only surface this as an error, not work around
+    it. The error names the duplicate columns, without any connection details.
 
     Triggering this error makes `DbConnection` discard the connection it used (see
     `db_connection.py`'s handling of `ExaRuntimeError`), so this test opens its own,
@@ -1294,7 +1293,7 @@ def test_execute_query_rejects_duplicate_columns(
     with pyexasol.connect(**backend_aware_database_params) as connection:
         with pytest.raises(ToolError) as exc_info:
             run_tool(connection, config, tool_name="execute_exasol_query", query=query)
-    expected = generic_db_error_message(pyexasol.ExaRuntimeError)
+    expected = f"Duplicate column names in result set: {col_name}"
     assert (
         str(exc_info.value) == f"Error calling tool 'execute_exasol_query': {expected}"
     )

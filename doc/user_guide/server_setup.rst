@@ -19,7 +19,7 @@ references the Exasol MCP Server.
                     "EXA_DSN": "my-dsn, e.g. demodb.exasol.com:8563",
                     "EXA_USER": "my-user-name",
                     "EXA_PASSWORD": "my-password",
-                    "EXA_MCP_SETTINGS": "{\"schemas\": {\"like_pattern\": \"MY_SCHEMA\"}"
+                    "EXA_MCP_SETTINGS": "{\"schemas\": {\"like_pattern\": \"MY_SCHEMA\"}}"
                 }
             }
         }

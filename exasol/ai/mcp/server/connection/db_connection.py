@@ -8,7 +8,6 @@ from typing import (
 )
 
 from pyexasol import (
-    ExaAuthError,
     ExaCommunicationError,
     ExaConnection,
     ExaError,
@@ -108,14 +107,15 @@ class DbConnection:
     ) -> T:
         """
         Will make the set number of attempts to execute the provided query. A repeated
-        attempt may follow an `ExaCommunicationError` or `ExaAuthError` raised during
-        the query execution, since these can be transient (a network blip, a briefly
-        stale token) and may succeed on a fresh connection. `ExaRuntimeError` is never
-        retried: pyexasol only raises it for client-side precondition failures (e.g.
-        duplicate column names in the result set, an already-closed connection) that
-        are a function of the query/arguments themselves, not of connection state -
-        retrying would only reproduce the identical error. The connection is still
-        discarded, out of caution.
+        attempt may follow an `ExaCommunicationError` raised during the query
+        execution, since it can be transient (a network blip) and may succeed on a
+        fresh connection. A failure to open the connection, including an
+        `ExaAuthError`, is not retried. `ExaRuntimeError` is never retried: pyexasol
+        only raises it for client-side precondition failures (e.g. duplicate column
+        names in the result set, an already-closed connection) that are a function of
+        the query/arguments themselves, not of connection state - retrying would only
+        reproduce the identical error. The connection is still discarded, out of
+        caution.
 
         `fetch` is called on the resulting statement while the connection is still
         checked out of the pool, and inside this method's sanitizing try/except, so
@@ -150,6 +150,9 @@ class DbConnection:
           `ExaQueryAbortError`) - raised for actual SQL EXECUTE failures such as
           syntax errors or references to non-existent objects - the `RuntimeError`
           message includes the original `.message` text, which is safe to expose.
+        - For `ExaRuntimeError` the message is the original `.message` text. It
+          describes a client-side problem with the query or its result, e.g.
+          duplicate column names, and carries no connection/session details.
         - For every other `ExaError` subtype (authentication, connection,
           communication or concurrency errors) a generic message is used instead,
           which only names the exception type, since these categories can embed
@@ -215,6 +218,8 @@ class DbConnection:
             return f"{prefix}{type(ex).__name__}: {str(ex).strip()}"
         if is_query_error:
             return f"{prefix}{ex.message}"
+        if isinstance(ex, ExaRuntimeError):
+            return ex.message
         return generic_db_error_message(type(ex))
 
     def _execute_with_retries(
@@ -242,7 +247,7 @@ class DbConnection:
                     # unexpected state.
                     self._discard(connection)
                     raise
-                except (ExaCommunicationError, ExaAuthError):
+                except ExaCommunicationError:
                     self._discard(connection)
                     if attempt == self._num_retries:
                         raise
