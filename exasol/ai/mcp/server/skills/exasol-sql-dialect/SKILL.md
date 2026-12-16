@@ -58,8 +58,12 @@ SELECT * FROM my_table ORDER BY id LIMIT 20 OFFSET 10;
 ## Regular Expressions
 
 ```sql
--- Boolean match (REGEXP_LIKE is not supported; use REGEXP_INSTR or REGEXP_COUNT instead)
-WHERE REGEXP_INSTR(column, '^[A-Z]+$') > 0
+-- Boolean match: an infix predicate, not a function; the pattern must match the whole string
+WHERE column REGEXP_LIKE '[A-Z]+'
+WHERE column NOT REGEXP_LIKE '[A-Z]+'
+
+-- Boolean match of a part of the string
+WHERE REGEXP_INSTR(column, '[A-Z]+') > 0
 
 -- Count matches
 SELECT REGEXP_COUNT(column, '[0-9]+')

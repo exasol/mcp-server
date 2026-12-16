@@ -332,6 +332,21 @@ _NESTED_COMMENT_HIDES_SELECT_INTO = (
         pytest.param(
             "SELECT 1 /* a /* b */ c */ FROM DUAL", False, id="nested-comment"
         ),
+        pytest.param(
+            """SELECT * FROM "T" WHERE "URL" REGEXP_LIKE '.*foo.*'""",
+            True,
+            id="regexp-like",
+        ),
+        pytest.param(
+            """SELECT * FROM "T" WHERE "URL" NOT REGEXP_LIKE '.*foo.*'""",
+            True,
+            id="not-regexp-like",
+        ),
+        pytest.param(
+            """SELECT * INTO TABLE "T2" FROM "T" WHERE "URL" REGEXP_LIKE 'x'""",
+            False,
+            id="regexp-like-select-into",
+        ),
     ],
 )
 def test_validate_select_query(query, expected_result):
@@ -949,13 +964,13 @@ def test_build_stats_query_mixed_columns():
     expected_query = collapse_spaces("""
         SELECT
             COUNT(*) AS ROW_COUNT,
-            COUNT(DISTINCT "id") AS DISTINCT_0,
-            MIN("id") AS MIN_0,
-            MAX("id") AS MAX_0,
-            COUNT(*) - COUNT("id") AS NULL_COUNT_0,
-            COUNT(DISTINCT "label") AS DISTINCT_1,
-            COUNT(*) - COUNT("label") AS NULL_COUNT_1
-        FROM "my_schema"."my_table"
+            COUNT(DISTINCT "T"."id") AS DISTINCT_0,
+            MIN("T"."id") AS MIN_0,
+            MAX("T"."id") AS MAX_0,
+            COUNT(*) - COUNT("T"."id") AS NULL_COUNT_0,
+            COUNT(DISTINCT "T"."label") AS DISTINCT_1,
+            COUNT(*) - COUNT("T"."label") AS NULL_COUNT_1
+        FROM "my_schema"."my_table" AS "T"
     """)
     assert query == expected_query
 
@@ -969,11 +984,28 @@ def test_build_stats_query_all_non_numeric():
     expected_query = collapse_spaces("""
         SELECT
             COUNT(*) AS ROW_COUNT,
-            COUNT(DISTINCT "a") AS DISTINCT_0,
-            COUNT(*) - COUNT("a") AS NULL_COUNT_0,
-            COUNT(DISTINCT "b") AS DISTINCT_1,
-            COUNT(*) - COUNT("b") AS NULL_COUNT_1
-        FROM "my_schema"."my_table"
+            COUNT(DISTINCT "T"."a") AS DISTINCT_0,
+            COUNT(*) - COUNT("T"."a") AS NULL_COUNT_0,
+            COUNT(DISTINCT "T"."b") AS DISTINCT_1,
+            COUNT(*) - COUNT("T"."b") AS NULL_COUNT_1
+        FROM "my_schema"."my_table" AS "T"
+    """)
+    assert query == expected_query
+
+
+def test_build_stats_query_column_named_like_alias():
+    """
+    A column named like one of the output aliases must be read from the table. It
+    must not be turned into a reference to the alias.
+    """
+    columns = [DBColumn(name="ROW_COUNT", type="VARCHAR(10)", comment=None)]
+    query = collapse_spaces(_build_stats_query(_make_table_ref(), columns))
+    expected_query = collapse_spaces("""
+        SELECT
+            COUNT(*) AS ROW_COUNT,
+            COUNT(DISTINCT "T"."ROW_COUNT") AS DISTINCT_0,
+            COUNT(*) - COUNT("T"."ROW_COUNT") AS NULL_COUNT_0
+        FROM "my_schema"."my_table" AS "T"
     """)
     assert query == expected_query
 

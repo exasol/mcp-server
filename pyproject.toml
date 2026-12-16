@@ -1,6 +1,6 @@
 [project]
 name = "exasol-mcp-server"
-version = "2.5.0"
+version = "2.6.0"
 description = "Exasol MCP Server"
 authors = [{ name = "Mikhail Beck", email = "mikhail.beck@exasol.com" }]
 requires-python = ">=3.11.5,<3.15"
@@ -19,8 +19,8 @@ classifiers = [
 ]
 dependencies = [
     "fastmcp>=4.2.5,<4.3",
-    "pyexasol>=1.0.0,<2",
-    "sqlglot>=27.2.0,<28",
+    "pyexasol>=1.0.0,<5",
+    "sqlglot>=30,<31",
     "numpy>=2,<3",
     "stopwords>=1.0.1,<2",
     "rank-bm25>=0.2.2,<0.3",

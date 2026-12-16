@@ -175,7 +175,7 @@ def test_get_metadata(meta_params):
             "TABLE_NAME" AS "{NAME_FIELD}",
             "TABLE_COMMENT" AS "{COMMENT_FIELD}",
             "TABLE_SCHEMA" AS "{SCHEMA_FIELD}"
-        FROM SYS.EXA_ALL_TABLES
+        FROM "SYS"."EXA_ALL_TABLES"
         {meta_params.expected_where_clause}
     """)
     assert query == expected_query
@@ -239,7 +239,7 @@ def test_get_script_metadata(meta_params):
             "SCRIPT_NAME" AS "{NAME_FIELD}",
             "SCRIPT_COMMENT" AS "{COMMENT_FIELD}",
             "SCRIPT_SCHEMA" AS "{SCHEMA_FIELD}"
-        FROM SYS.EXA_ALL_SCRIPTS
+        FROM "SYS"."EXA_ALL_SCRIPTS"
         {meta_params.expected_where_clause}
     """)
     assert query == expected_query
@@ -262,7 +262,7 @@ def test_get_schema_metadata(meta_params):
         SELECT
             "SCHEMA_NAME" AS "{NAME_FIELD}",
             "SCHEMA_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_ALL_SCHEMAS
+        FROM "SYS"."EXA_ALL_SCHEMAS"
         {meta_params.schema_based_where_clause}
     """)
     assert query == expected_query
@@ -276,7 +276,7 @@ def test_get_object_metadata(case_sensitive) -> None:
         meta_query.get_object_metadata(MetaType.FUNCTION, "my_schema", ["my_table"])
     )
     expected_query = collapse_spaces(f"""
-        SELECT * FROM SYS.EXA_ALL_FUNCTIONS
+        SELECT * FROM "SYS"."EXA_ALL_FUNCTIONS"
         WHERE
             {_eq_predicate("FUNCTION_SCHEMA", 'my_schema')} AND
             {_in_predicate("FUNCTION_NAME", ['my_table'])}
@@ -294,7 +294,7 @@ def test_get_object_metadata_multiple_names(case_sensitive) -> None:
         )
     )
     expected_query = collapse_spaces(f"""
-        SELECT * FROM SYS.EXA_ALL_FUNCTIONS
+        SELECT * FROM "SYS"."EXA_ALL_FUNCTIONS"
         WHERE
             {_eq_predicate("FUNCTION_SCHEMA", 'my_schema')} AND
             {_in_predicate("FUNCTION_NAME", ['my_table1', 'my_table2'])}
@@ -332,47 +332,39 @@ def test_find_schemas(meta_params) -> None:
             "S"."SCHEMA_NAME" AS "{NAME_FIELD}",
             "S"."SCHEMA_COMMENT" AS "{COMMENT_FIELD}",
             "O"."{INFO_COLUMN}"
-        FROM SYS.EXA_ALL_SCHEMAS AS "S"
+        FROM "SYS"."EXA_ALL_SCHEMAS" AS "S"
         LEFT JOIN
         SELECT
             "SCHEMA",
-            CONCAT('[', GROUP_CONCAT(DISTINCT "OBJ_INFO" SEPARATOR ', '), ']') AS "{INFO_COLUMN}"
+            '[' || GROUP_CONCAT(DISTINCT "OBJ_INFO" SEPARATOR ', ') || ']' AS "{INFO_COLUMN}"
         FROM (
             SELECT
                 "TABLE_SCHEMA" AS "SCHEMA",
-                CONCAT(
-                    '{{"TABLE": "', "TABLE_NAME",
-                    NVL2("TABLE_COMMENT", CONCAT('", "COMMENT": "', "TABLE_COMMENT"), ''),
-                    '"}}'
-                ) AS "OBJ_INFO"
-            FROM SYS.EXA_ALL_TABLES
+                '{{"TABLE": "' || "TABLE_NAME" ||
+                NVL2("TABLE_COMMENT", '", "COMMENT": "' || "TABLE_COMMENT", '') ||
+                '"}}' AS "OBJ_INFO"
+            FROM "SYS"."EXA_ALL_TABLES"
             UNION
             SELECT
                 "VIEW_SCHEMA" AS "SCHEMA",
-                CONCAT(
-                    '{{"VIEW": "', "VIEW_NAME",
-                    NVL2("VIEW_COMMENT", CONCAT('", "COMMENT": "', "VIEW_COMMENT"), ''),
-                    '"}}'
-                ) AS "OBJ_INFO"
-            FROM SYS.EXA_ALL_VIEWS
+                '{{"VIEW": "' || "VIEW_NAME" ||
+                NVL2("VIEW_COMMENT", '", "COMMENT": "' || "VIEW_COMMENT", '') ||
+                '"}}' AS "OBJ_INFO"
+            FROM "SYS"."EXA_ALL_VIEWS"
             UNION
             SELECT
                 "FUNCTION_SCHEMA" AS "SCHEMA",
-                CONCAT(
-                    '{{"FUNCTION": "', "FUNCTION_NAME",
-                    NVL2("FUNCTION_COMMENT", CONCAT('", "COMMENT": "', "FUNCTION_COMMENT"), ''),
-                    '"}}'
-                ) AS "OBJ_INFO"
-            FROM SYS.EXA_ALL_FUNCTIONS
+                '{{"FUNCTION": "' || "FUNCTION_NAME" ||
+                NVL2("FUNCTION_COMMENT", '", "COMMENT": "' || "FUNCTION_COMMENT", '') ||
+                '"}}' AS "OBJ_INFO"
+            FROM "SYS"."EXA_ALL_FUNCTIONS"
             UNION
             SELECT
                 "SCRIPT_SCHEMA" AS "SCHEMA",
-                CONCAT(
-                    '{{"SCRIPT": "', "SCRIPT_NAME",
-                    NVL2("SCRIPT_COMMENT", CONCAT('", "COMMENT": "', "SCRIPT_COMMENT"), ''),
-                    '"}}'
-                ) AS "OBJ_INFO"
-            FROM SYS.EXA_ALL_SCRIPTS
+                '{{"SCRIPT": "' || "SCRIPT_NAME" ||
+                NVL2("SCRIPT_COMMENT", '", "COMMENT": "' || "SCRIPT_COMMENT", '') ||
+                '"}}' AS "OBJ_INFO"
+            FROM "SYS"."EXA_ALL_SCRIPTS"
             WHERE "SCRIPT_TYPE" = 'UDF'
             )
         GROUP BY "SCHEMA"
@@ -418,20 +410,18 @@ def test_find_schemas_single_meta_type(
             "S"."SCHEMA_NAME" AS "{NAME_FIELD}",
             "S"."SCHEMA_COMMENT" AS "{COMMENT_FIELD}",
             "O"."{INFO_COLUMN}"
-        FROM SYS.EXA_ALL_SCHEMAS AS "S"
+        FROM "SYS"."EXA_ALL_SCHEMAS" AS "S"
         LEFT JOIN
         SELECT
             "SCHEMA",
-            CONCAT('[', GROUP_CONCAT(DISTINCT "OBJ_INFO" SEPARATOR ', '), ']') AS "{INFO_COLUMN}"
+            '[' || GROUP_CONCAT(DISTINCT "OBJ_INFO" SEPARATOR ', ') || ']' AS "{INFO_COLUMN}"
         FROM (
             SELECT
                 "{meta_name}_SCHEMA" AS "SCHEMA",
-                CONCAT(
-                    '{{"{meta_name}": "', "{meta_name}_NAME",
-                    NVL2("{meta_name}_COMMENT", CONCAT('", "COMMENT": "', "{meta_name}_COMMENT"), ''),
-                    '"}}'
-                ) AS "OBJ_INFO"
-            FROM SYS.EXA_ALL_{meta_name}S
+                '{{"{meta_name}": "' || "{meta_name}_NAME" ||
+                NVL2("{meta_name}_COMMENT", '", "COMMENT": "' || "{meta_name}_COMMENT", '') ||
+                '"}}' AS "OBJ_INFO"
+            FROM "SYS"."EXA_ALL_{meta_name}S"
             {script_predicate}
             )
         GROUP BY "SCHEMA"
@@ -456,7 +446,7 @@ def test_find_schemas_no_meta_type(meta_params) -> None:
         SELECT
             "S"."SCHEMA_NAME" AS "{NAME_FIELD}",
             "S"."SCHEMA_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_ALL_SCHEMAS AS "S"
+        FROM "SYS"."EXA_ALL_SCHEMAS" AS "S"
         {meta_params.schema_based_where_clause}
     """)
     assert query == expected_query
@@ -504,16 +494,14 @@ def test_find_tables(meta_params) -> None:
             SELECT
                 "SCHEMA",
                 "TABLE",
-                CONCAT('[', GROUP_CONCAT(DISTINCT "OBJ_INFO" SEPARATOR ', '), ']') AS "{INFO_COLUMN}"
+                '[' || GROUP_CONCAT(DISTINCT "OBJ_INFO" SEPARATOR ', ') || ']' AS "{INFO_COLUMN}"
             FROM (
                 SELECT
                     "COLUMN_SCHEMA" AS "SCHEMA", "COLUMN_TABLE" AS "TABLE",
-                    CONCAT(
-                        '{{"COLUMN": "', "COLUMN_NAME",
-                        NVL2("COLUMN_COMMENT", CONCAT('", "COMMENT": "', "COLUMN_COMMENT"), ''),
-                        '"}}'
-                    ) AS "OBJ_INFO"
-                FROM SYS.EXA_ALL_COLUMNS
+                    '{{"COLUMN": "' || "COLUMN_NAME" ||
+                    NVL2("COLUMN_COMMENT", '", "COMMENT": "' || "COLUMN_COMMENT", '') ||
+                    '"}}' AS "OBJ_INFO"
+                FROM "SYS"."EXA_ALL_COLUMNS"
                 {meta_params.column_based_where_clause}
             )
             GROUP BY "SCHEMA", "TABLE"
@@ -523,7 +511,7 @@ def test_find_tables(meta_params) -> None:
             "T"."TABLE_COMMENT" AS "{COMMENT_FIELD}",
             "T"."TABLE_SCHEMA" AS "{SCHEMA_FIELD}",
             "C"."{INFO_COLUMN}"
-        FROM SYS.EXA_ALL_TABLES AS "T"
+        FROM "SYS"."EXA_ALL_TABLES" AS "T"
         JOIN "C" ON
             "T"."TABLE_SCHEMA" = "C"."SCHEMA" AND
             "T"."TABLE_NAME" = "C"."TABLE"
@@ -576,16 +564,14 @@ def test_find_tables_and_views(meta_params) -> None:
             SELECT
                 "SCHEMA",
                 "TABLE",
-                CONCAT('[', GROUP_CONCAT(DISTINCT "OBJ_INFO" SEPARATOR ', '), ']') AS "{INFO_COLUMN}"
+                '[' || GROUP_CONCAT(DISTINCT "OBJ_INFO" SEPARATOR ', ') || ']' AS "{INFO_COLUMN}"
             FROM (
                 SELECT
                     "COLUMN_SCHEMA" AS "SCHEMA", "COLUMN_TABLE" AS "TABLE",
-                    CONCAT(
-                        '{{"COLUMN": "', "COLUMN_NAME",
-                        NVL2("COLUMN_COMMENT", CONCAT('", "COMMENT": "', "COLUMN_COMMENT"), ''),
-                        '"}}'
-                    ) AS "OBJ_INFO"
-                FROM SYS.EXA_ALL_COLUMNS
+                    '{{"COLUMN": "' || "COLUMN_NAME" ||
+                    NVL2("COLUMN_COMMENT", '", "COMMENT": "' || "COLUMN_COMMENT", '') ||
+                    '"}}' AS "OBJ_INFO"
+                FROM "SYS"."EXA_ALL_COLUMNS"
                 {meta_params.column_based_where_clause}
             )
             GROUP BY "SCHEMA", "TABLE"
@@ -595,7 +581,7 @@ def test_find_tables_and_views(meta_params) -> None:
             "T"."TABLE_COMMENT" AS "comment",
             "T"."TABLE_SCHEMA" AS "schema",
             "C"."{INFO_COLUMN}"
-        FROM SYS.EXA_ALL_TABLES AS "T"
+        FROM "SYS"."EXA_ALL_TABLES" AS "T"
         JOIN "C" ON
             "T"."TABLE_SCHEMA" = "C"."SCHEMA" AND
             "T"."TABLE_NAME" = "C"."TABLE"
@@ -606,7 +592,7 @@ def test_find_tables_and_views(meta_params) -> None:
             "T"."VIEW_COMMENT" AS "{COMMENT_FIELD}",
             "T"."VIEW_SCHEMA" AS "{SCHEMA_FIELD}",
             "C"."{INFO_COLUMN}"
-        FROM SYS.EXA_ALL_VIEWS AS "T"
+        FROM "SYS"."EXA_ALL_VIEWS" AS "T"
         JOIN "C" ON
             "T"."VIEW_SCHEMA" = "C"."SCHEMA" AND
             "T"."VIEW_NAME" = "C"."TABLE"
@@ -625,7 +611,7 @@ def test_describe_columns(case_sensitive) -> None:
             "COLUMN_NAME" AS "{NAME_FIELD}",
             "COLUMN_TYPE" AS "{SQL_TYPE_FIELD}",
             "COLUMN_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_ALL_COLUMNS
+        FROM "SYS"."EXA_ALL_COLUMNS"
         WHERE
             {_eq_predicate("COLUMN_SCHEMA", "my''_schema")} AND
             {_in_predicate("COLUMN_TABLE", ["my''_table"])}
@@ -645,7 +631,7 @@ def test_describe_columns_multiple_names(case_sensitive) -> None:
             "COLUMN_NAME" AS "{NAME_FIELD}",
             "COLUMN_TYPE" AS "{SQL_TYPE_FIELD}",
             "COLUMN_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_ALL_COLUMNS
+        FROM "SYS"."EXA_ALL_COLUMNS"
         WHERE
             {_eq_predicate("COLUMN_SCHEMA", "my_schema")} AND
             {_in_predicate("COLUMN_TABLE", ["t1", "t1", "t2"])}
@@ -675,7 +661,7 @@ def test_describe_constraints(case_sensitive) -> None:
             FIRST_VALUE("REFERENCED_TABLE") AS "{REFERENCED_TABLE_FIELD}",
             GROUP_CONCAT(DISTINCT "REFERENCED_COLUMN" ORDER BY "ORDINAL_POSITION")
                 AS "{REFERENCED_COLUMNS_FIELD}"
-        FROM SYS.EXA_ALL_CONSTRAINT_COLUMNS
+        FROM "SYS"."EXA_ALL_CONSTRAINT_COLUMNS"
         WHERE
             {_eq_predicate("CONSTRAINT_SCHEMA", "my_schema")} AND
             {_in_predicate("CONSTRAINT_TABLE", ["my_table"])}
@@ -700,7 +686,7 @@ def test_describe_constraints_multiple_names(case_sensitive) -> None:
             FIRST_VALUE("REFERENCED_TABLE") AS "{REFERENCED_TABLE_FIELD}",
             GROUP_CONCAT(DISTINCT "REFERENCED_COLUMN" ORDER BY "ORDINAL_POSITION")
                 AS "{REFERENCED_COLUMNS_FIELD}"
-        FROM SYS.EXA_ALL_CONSTRAINT_COLUMNS
+        FROM "SYS"."EXA_ALL_CONSTRAINT_COLUMNS"
         WHERE
             {_eq_predicate("CONSTRAINT_SCHEMA", "my_schema")} AND
             {_in_predicate("CONSTRAINT_TABLE", ["t1", "t2"])}
@@ -724,7 +710,7 @@ def test_describe_table(case_sensitive) -> None:
             "TABLE_SCHEMA" AS "{SCHEMA_FIELD}",
             "TABLE_NAME" AS "{NAME_FIELD}",
             "TABLE_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_ALL_TABLES
+        FROM "SYS"."EXA_ALL_TABLES"
         WHERE
             {_eq_predicate("TABLE_SCHEMA", "my_schema")} AND
             {_in_predicate("TABLE_NAME", ["my_table"])}
@@ -733,7 +719,7 @@ def test_describe_table(case_sensitive) -> None:
             "VIEW_SCHEMA" AS "{SCHEMA_FIELD}",
             "VIEW_NAME" AS "{NAME_FIELD}",
             "VIEW_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_ALL_VIEWS
+        FROM "SYS"."EXA_ALL_VIEWS"
         WHERE
             {_eq_predicate("VIEW_SCHEMA", "my_schema")} AND
             {_in_predicate("VIEW_NAME", ["my_table"])}
@@ -750,7 +736,7 @@ def test_describe_table_multiple_names(case_sensitive) -> None:
             "TABLE_SCHEMA" AS "{SCHEMA_FIELD}",
             "TABLE_NAME" AS "{NAME_FIELD}",
             "TABLE_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_ALL_TABLES
+        FROM "SYS"."EXA_ALL_TABLES"
         WHERE
             {_eq_predicate("TABLE_SCHEMA", "my_schema")} AND
             {_in_predicate("TABLE_NAME", ["t1", "t2"])}
@@ -759,7 +745,7 @@ def test_describe_table_multiple_names(case_sensitive) -> None:
             "VIEW_SCHEMA" AS "{SCHEMA_FIELD}",
             "VIEW_NAME" AS "{NAME_FIELD}",
             "VIEW_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_ALL_VIEWS
+        FROM "SYS"."EXA_ALL_VIEWS"
         WHERE
             {_eq_predicate("VIEW_SCHEMA", "my_schema")} AND
             {_in_predicate("VIEW_NAME", ["t1", "t2"])}
@@ -780,7 +766,7 @@ def test_get_sql_types() -> None:
         '"TYPE_NAME" AS "type", '
         f'"CREATE_PARAMS" AS "{CREATE_PARAMS_FIELD}", '
         f'"PRECISION" AS "{PRECISION_FIELD}" '
-        "FROM SYS.EXA_SQL_TYPES"
+        'FROM "SYS"."EXA_SQL_TYPES"'
     )
     assert query == expected_query
 
@@ -795,7 +781,7 @@ def test_get_system_table_list(info_type) -> None:
             "SCHEMA_NAME" AS "{SCHEMA_FIELD}",
             "OBJECT_NAME" AS "{NAME_FIELD}",
             "OBJECT_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_SYSCAT
+        FROM "SYS"."EXA_SYSCAT"
         WHERE "SCHEMA_NAME" = '{info_type.value}'
     """)
     assert query == expected_query
@@ -813,7 +799,7 @@ def test_get_system_table_details(info_type) -> None:
             "SCHEMA_NAME" AS "{SCHEMA_FIELD}",
             "OBJECT_NAME" AS "{NAME_FIELD}",
             "OBJECT_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_SYSCAT
+        FROM "SYS"."EXA_SYSCAT"
         WHERE "SCHEMA_NAME" = '{info_type.value}'
         AND "OBJECT_NAME" IN ('the_table')
     """)
@@ -832,7 +818,7 @@ def test_get_system_table_details_multiple_names(info_type) -> None:
             "SCHEMA_NAME" AS "{SCHEMA_FIELD}",
             "OBJECT_NAME" AS "{NAME_FIELD}",
             "OBJECT_COMMENT" AS "{COMMENT_FIELD}"
-        FROM SYS.EXA_SYSCAT
+        FROM "SYS"."EXA_SYSCAT"
         WHERE "SCHEMA_NAME" = '{info_type.value}'
         AND "OBJECT_NAME" IN ('table1', 'table2')
     """)
@@ -849,7 +835,7 @@ def test_get_system_tables_empty_list_raises() -> None:
 def test_get_keywords(reserved) -> None:
     query = collapse_spaces(ExasolMetaQuery.get_keywords(reserved, "a"))
     expected_query = collapse_spaces(
-        'SELECT "KEYWORD" FROM SYS.EXA_SQL_KEYWORDS '
+        'SELECT "KEYWORD" FROM "SYS"."EXA_SQL_KEYWORDS" '
         f"""WHERE "RESERVED" = {str(reserved).upper()} AND LEFT("KEYWORD", 1) = 'A' """
         'ORDER BY "KEYWORD"'
     )

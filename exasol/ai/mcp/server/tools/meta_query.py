@@ -133,7 +133,7 @@ def _inner_meta_query(
                 exp.Literal.string('"}'),
             ).as_("OBJ_INFO"),
         )
-        .from_(exp.Table(this=f"EXA_ALL_{meta_name}S", db="SYS"))
+        .from_(exp.table_(f"EXA_ALL_{meta_name}S", db="SYS"))
         .where(*predicates)
     )
     return query
@@ -246,7 +246,7 @@ class ExasolMetaQuery:
         query = (
             exp.Select()
             .select(*select_list)
-            .from_(exp.Table(this=f"EXA_ALL_{meta_name}S", db="SYS"))
+            .from_(exp.table_(f"EXA_ALL_{meta_name}S", db="SYS"))
             .where(*predicates)
         )
         return query.sql(dialect="exasol", identify=True)
@@ -262,7 +262,7 @@ class ExasolMetaQuery:
         query = (
             exp.Select()
             .select(exp.Star())
-            .from_(exp.Table(this=f"EXA_ALL_{meta_name}S", db="SYS"))
+            .from_(exp.table_(f"EXA_ALL_{meta_name}S", db="SYS"))
             .where(
                 exp.and_(
                     self._get_column_eq_predicate(f"{meta_name}_SCHEMA", schema_name),
@@ -296,7 +296,7 @@ class ExasolMetaQuery:
                 exp.column("SCHEMA_NAME", table="S").as_(NAME_FIELD),
                 exp.column("SCHEMA_COMMENT", table="S").as_(COMMENT_FIELD),
             )
-            .from_(exp.Table(this="EXA_ALL_SCHEMAS", db="SYS").as_("S"))
+            .from_(exp.table_("EXA_ALL_SCHEMAS", db="SYS").as_("S"))
             .where(*predicates)
         )
 
@@ -375,7 +375,7 @@ class ExasolMetaQuery:
                     exp.column(f"{meta_name}_SCHEMA", table="T").as_(SCHEMA_FIELD),
                     exp.column(INFO_COLUMN, table="C"),
                 )
-                .from_(exp.Table(this=f"EXA_ALL_{meta_name}S", db="SYS").as_("T"))
+                .from_(exp.table_(f"EXA_ALL_{meta_name}S", db="SYS").as_("T"))
                 .join(
                     "C",
                     on=exp.and_(
@@ -419,7 +419,7 @@ class ExasolMetaQuery:
                 exp.column("COLUMN_TYPE").as_(SQL_TYPE_FIELD),
                 exp.column("COLUMN_COMMENT").as_(COMMENT_FIELD),
             )
-            .from_(exp.Table(this=source, db="SYS"))
+            .from_(exp.table_(source, db="SYS"))
             .where(
                 exp.and_(
                     self._get_column_eq_predicate("COLUMN_SCHEMA", schema_name),
@@ -463,7 +463,7 @@ class ExasolMetaQuery:
                     exp.Order(expressions=[exp.column("ORDINAL_POSITION")]),
                 ).as_(REFERENCED_COLUMNS_FIELD),
             )
-            .from_(exp.Table(this="EXA_ALL_CONSTRAINT_COLUMNS", db="SYS"))
+            .from_(exp.table_("EXA_ALL_CONSTRAINT_COLUMNS", db="SYS"))
             .where(
                 exp.and_(
                     self._get_column_eq_predicate("CONSTRAINT_SCHEMA", schema_name),
@@ -489,7 +489,7 @@ class ExasolMetaQuery:
                 exp.column(f"{meta_name}_NAME").as_(NAME_FIELD),
                 exp.column(f"{meta_name}_COMMENT").as_(COMMENT_FIELD),
             )
-            .from_(exp.Table(this=f"EXA_ALL_{meta_name}S", db="SYS"))
+            .from_(exp.table_(f"EXA_ALL_{meta_name}S", db="SYS"))
             .where(
                 exp.and_(
                     self._get_column_eq_predicate(f"{meta_name}_SCHEMA", schema_name),
@@ -514,7 +514,7 @@ class ExasolMetaQuery:
                 exp.column("CREATE_PARAMS").as_(CREATE_PARAMS_FIELD),
                 exp.column("PRECISION").as_(PRECISION_FIELD),
             )
-            .from_(exp.Table(this="EXA_SQL_TYPES", db="SYS"))
+            .from_(exp.table_("EXA_SQL_TYPES", db="SYS"))
         )
         return query.sql(dialect="exasol", identify=True)
 
@@ -536,7 +536,7 @@ class ExasolMetaQuery:
                 exp.column("OBJECT_NAME").as_(NAME_FIELD),
                 exp.column("OBJECT_COMMENT").as_(COMMENT_FIELD),
             )
-            .from_(exp.Table(this="EXA_SYSCAT", db="SYS"))
+            .from_(exp.table_("EXA_SYSCAT", db="SYS"))
             .where(*predicates)
         )
         return query.sql(dialect="exasol", identify=True)
@@ -551,7 +551,7 @@ class ExasolMetaQuery:
         query = (
             exp.Select()
             .select(exp.column("KEYWORD"))
-            .from_(exp.Table(this="EXA_SQL_KEYWORDS", db="SYS"))
+            .from_(exp.table_("EXA_SQL_KEYWORDS", db="SYS"))
             .where(
                 exp.column("RESERVED").eq(exp.Boolean(this=reserved)),
                 exp.func("LEFT", exp.column("KEYWORD"), 1).eq(
