@@ -438,13 +438,16 @@ def _build_stats_query(table_ref: exp.Table, columns: list[DBColumn]) -> str:
     - DISTINCT_i: COUNT(DISTINCT col) for every column
     - MIN_i / MAX_i: min and max for numeric columns
     - NULL_COUNT_i: COUNT(*) - COUNT(col) — number of NULLs per column
-    Positional aliases avoid collisions with arbitrary column names.
+    Positional aliases avoid collisions with arbitrary column names. A column can
+    still be named like one of the aliases, e.g. "ROW_COUNT". The columns are
+    qualified with the table alias, otherwise SQLGlot would make such a column a
+    reference to the alias (LOCAL.ROW_COUNT).
     """
     select_exprs: list[exp.Expression] = [
         exp.alias_(exp.Count(this=exp.Star()), "ROW_COUNT"),
     ]
     for i, col in enumerate(columns):
-        col_ref = exp.Column(this=exp.Identifier(this=col.name, quoted=True))
+        col_ref = exp.column(col.name, table="T", quoted=True)
         select_exprs.append(
             exp.alias_(
                 exp.Count(this=exp.Distinct(expressions=[col_ref])),
@@ -454,7 +457,7 @@ def _build_stats_query(table_ref: exp.Table, columns: list[DBColumn]) -> str:
         if _is_numeric_type(col.type):
             select_exprs.append(exp.alias_(exp.Min(this=col_ref), f"MIN_{i}"))
             select_exprs.append(exp.alias_(exp.Max(this=col_ref), f"MAX_{i}"))
-        null_col_ref = exp.Column(this=exp.Identifier(this=col.name, quoted=True))
+        null_col_ref = exp.column(col.name, table="T", quoted=True)
         select_exprs.append(
             exp.alias_(
                 exp.Sub(
@@ -464,7 +467,12 @@ def _build_stats_query(table_ref: exp.Table, columns: list[DBColumn]) -> str:
                 f"NULL_COUNT_{i}",
             )
         )
-    return exp.Select().from_(table_ref).select(*select_exprs).sql(dialect="exasol")
+    return (
+        exp.Select()
+        .from_(exp.alias_(table_ref, "T", quoted=True, table=True))
+        .select(*select_exprs)
+        .sql(dialect="exasol")
+    )
 
 
 def _build_top_values_query(table_ref: exp.Table, col: DBColumn, top_n: int) -> str:
@@ -586,16 +594,17 @@ def _build_profile_select(_query: str) -> str:
     Builds a SELECT against EXA_STATISTICS.EXA_USER_PROFILE_LAST_DAY that returns
     the execution plan rows for the most recent DQL statement in the current session.
     """
-    current_session = exp.column("CURRENT_SESSION")
+    # These are SQL functions called without parentheses, not columns. As columns,
+    # SQLGlot would quote them, since they are reserved words.
+    current_session = exp.var("CURRENT_SESSION")
+    current_statement = exp.var("CURRENT_STATEMENT")
     subquery = (
         exp.Select()
         .from_(_PROFILE_TABLE)
         .select(exp.Max(this=exp.column("STMT_ID")))
         .where(
             exp.column("SESSION_ID").eq(current_session),
-            exp.LT(
-                this=exp.column("STMT_ID"), expression=exp.column("CURRENT_STATEMENT")
-            ),
+            exp.LT(this=exp.column("STMT_ID"), expression=current_statement),
             exp.column("COMMAND_CLASS").eq(exp.Literal.string("DQL")),
         )
     )

@@ -1205,6 +1205,39 @@ def test_summarize_table(
         assert len(sample) <= 10
 
 
+def test_summarize_table_column_named_like_alias(
+    pyexasol_connection, db_schema_name
+) -> None:
+    """
+    The columns can be named like the output columns of the statistics query.
+    """
+    table_name = "summarize_aliases"
+    table = f'"{db_schema_name}"."{table_name}"'
+    config = McpServerSettings(
+        columns=MetaSettings(enable=True), enable_summarize_table=True
+    )
+    pyexasol_connection.execute(
+        f'CREATE OR REPLACE TABLE {table} ("ROW_COUNT" INT, "MIN_0" INT)'
+    )
+    try:
+        pyexasol_connection.execute(f"INSERT INTO {table} VALUES (5, 6), (7, NULL)")
+        result = run_tool(
+            pyexasol_connection,
+            config,
+            "summarize_exasol_table",
+            schema_name=db_schema_name,
+            table_name=table_name,
+        )
+    finally:
+        pyexasol_connection.execute(f"DROP TABLE {table}")
+    result_json = get_result_json(result)
+    assert result_json["row_count"] == 2
+    columns = {c["name"]: c for c in result_json[COLUMNS_FIELD]}
+    assert columns["ROW_COUNT"]["distinct_count"] == 2
+    assert columns["MIN_0"]["distinct_count"] == 1
+    assert columns["MIN_0"]["has_nulls"] is True
+
+
 def test_summarize_system_table_ignores_case(pyexasol_connection) -> None:
     """
     The names of the system tables are matched ignoring the case.
@@ -1470,6 +1503,26 @@ def test_execute_query_table_operators(
     else:
         assert len(values) == min(row_limit, len(expected_values))
         assert set(values) <= set(expected_values)
+
+
+@pytest.mark.parametrize(
+    ["predicate", "expected_values"],
+    [("REGEXP_LIKE", [2, 3]), ("NOT REGEXP_LIKE", [1])],
+    ids=["regexp-like", "not-regexp-like"],
+)
+def test_execute_query_regexp_like(pyexasol_connection, predicate, expected_values):
+    """
+    Test that `execute_exasol_query` accepts the infix REGEXP_LIKE predicate.
+    """
+    config = McpServerSettings(enable_read_query=True)
+    result = run_tool(
+        pyexasol_connection,
+        config,
+        tool_name="execute_exasol_query",
+        query=f"""SELECT "A" FROM ({_ROWS_123}) WHERE "A" {predicate} '[23]'""",
+    )
+    values = sorted(row["A"] for row in get_query_result_json(result))
+    assert values == expected_values
 
 
 @pytest.fixture

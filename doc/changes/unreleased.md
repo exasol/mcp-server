@@ -8,6 +8,7 @@ only the list and find tools.
 
 ## Bug Fixes
 
+* #357: Fixed the read queries with the infix `REGEXP_LIKE` predicate being rejected, by updating SQLGlot to version 30
 * #363: Fixed the read query validator checking a different statement from the one the database executes
 * #364: Fixed the `describe_*` tools merging objects whose names differ only in case, by matching the names exactly when retrieving a specific object
 * #365: Fixed `set_exasol_preprocessor` failing for schema and script names containing double quotes
