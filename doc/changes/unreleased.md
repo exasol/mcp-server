@@ -25,4 +25,5 @@ only the list and find tools.
 
 ## Refactoring
 
+* #356: Allowed PyExasol versions 2 to 4
 * #395: Switched the release workflow to PyPI Trusted Publishing and updated the python-toolbox to version 14

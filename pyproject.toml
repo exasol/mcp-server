@@ -19,7 +19,7 @@ classifiers = [
 ]
 dependencies = [
     "fastmcp>=4.2.5,<4.3",
-    "pyexasol>=1.0.0,<2",
+    "pyexasol>=1.0.0,<5",
     "sqlglot>=27.2.0,<28",
     "numpy>=2,<3",
     "stopwords>=1.0.1,<2",
