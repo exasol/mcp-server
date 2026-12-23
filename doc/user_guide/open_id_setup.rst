@@ -92,6 +92,11 @@ If a parameter is set under both the current and the legacy name, the two values
 be the same. Otherwise, the server doesn't start. Nor does it start if a parameter has
 an invalid value, e.g. an empty value for a boolean or integer parameter.
 
+In general, once ``FASTMCP_SERVER_AUTH`` is set, the server never falls back to running
+without authentication. If the provider's class cannot be found, or a required parameter
+is missing, the server doesn't start, even with the ``--no-auth`` option. The same
+applies to the generic providers described below.
+
 Note that ``FASTMCP_SERVER_AUTH`` should always be set to the full module path of the
 provider's class. The generic providers described below still use the Exasol-specific
 ``EXA_AUTH_*`` environment variables.
@@ -121,7 +126,10 @@ of the chosen generic auth provider class. The required value for this variable 
 found in one of the tables below.
 
 Normally, two sets of variables must be configured - one for a Token Verifier and another
-one for the provider - Remote OAuth or OAuth Proxy.
+one for the provider - Remote OAuth or OAuth Proxy. The Token Verifier is either a JWT
+or an introspection one, depending on which variables are set. If
+``EXA_AUTH_INTROSPECTION_URL`` is set together with ``EXA_AUTH_JWKS_URI`` or
+``EXA_AUTH_PUBLIC_KEY``, the choice is ambiguous, and the server doesn't start.
 
 The tables below list all possible variables in each set. Note that the column *Required*
 means whether the value is mandatory or not in the corresponding FastMCP module. An

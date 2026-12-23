@@ -62,6 +62,9 @@ ENV_REDIS_PASSWORD = "EXA_MCP_OAUTH_REDIS_PASSWORD"  # nosec
 ENV_MONGODB_URL = "EXA_MCP_OAUTH_MONGODB_URL"
 ENV_MONGODB_DB_NAME = "EXA_MCP_OAUTH_MONGODB_DB_NAME"
 _EXA_ENV_PREFIX = "EXA_AUTH_"
+# The documented name of OAuthProxy, based on its public import path. Since FastMCP 3,
+# the class is defined in a submodule, and exa_provider_name returns another name.
+_OAUTH_PROXY_NAME = "exa.fastmcp.server.auth.oauth_proxy.OAuthProxy"
 _SKIP_PARAMS = frozenset({"client_storage"})
 _SKIP_KINDS = frozenset(
     {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}
@@ -71,10 +74,11 @@ logger = logging.getLogger(__name__)
 
 class AuthConfigError(RuntimeError):
     """
-    Raised when an auth parameter is set to an invalid value, or with both its
-    current and its legacy env var name, to different values. Deliberately not a
-    ``ValueError``, which is taken for an incomplete configuration, leaving the
-    server without auth.
+    Raised when the selected auth provider cannot be created, e.g. its name is
+    wrong, or a parameter is missing, invalid, or set under both its current and its
+    legacy env var name, to different values. Deliberately not a ``ValueError``,
+    which ``get_token_verifier`` takes for insufficient parameters of one verifier
+    type, moving on to the next one.
     """
 
 
@@ -227,20 +231,20 @@ def _type_to_converter(annotation) -> Callable[[str], Any]:
     return str_to_str
 
 
-def _import_type(qualified_name: str) -> type | None:
+def _import_type(qualified_name: str) -> type:
     """
     Imports and returns the class identified by ``qualified_name`` (e.g.
     ``"fastmcp.server.auth.providers.google.GoogleProvider"``).
-    Returns ``None`` if the module cannot be imported or the class does not exist.
+    Raises ``ImportError`` if the name is not qualified or the module cannot be
+    imported, and ``AttributeError`` if the class does not exist.
     """
-    if "." not in qualified_name:
-        return None
-    module_name, class_name = qualified_name.rsplit(".", 1)
-    try:
-        module = importlib.import_module(module_name)
-        return getattr(module, class_name)
-    except (ImportError, AttributeError):
-        return None
+    module_name, _, class_name = qualified_name.rpartition(".")
+    if not module_name:
+        raise ImportError(
+            "The name must include the full module path of the class, e.g. "
+            "fastmcp.server.auth.providers.google.GoogleProvider."
+        )
+    return getattr(importlib.import_module(module_name), class_name)
 
 
 def str_to_dict(s) -> dict[str, str]:
@@ -516,9 +520,11 @@ def exa_parameter_env_name(param: AuthParameter) -> str:
 def _get_generic_provider_map() -> dict[str, AuthProviderInfo]:
     """
     Indexes all known providers by their names as they would apper in the
-    FASTMCP_SERVER_AUTH envar.
+    FASTMCP_SERVER_AUTH envar. OAuthProxy is also indexed by its documented name.
     """
-    return {provider_name(provider): provider for provider in _generic_providers}
+    providers = {provider_name(provider): provider for provider in _generic_providers}
+    providers[_OAUTH_PROXY_NAME] = providers[exa_provider_name(OAuthProxy)]
+    return providers
 
 
 @cache
@@ -556,7 +562,11 @@ def _create_redis_storage() -> Any:
     from key_value.aio.stores.redis import RedisStore
 
     if url := os.environ.get(ENV_REDIS_URL):
-        return RedisStore(url=url)
+        try:
+            return RedisStore(url=url)
+        except ValueError:
+            # The error may quote a part of the password. It is not chained.
+            raise AuthConfigError(f"Invalid value of {ENV_REDIS_URL}.") from None
     return RedisStore(
         host=os.environ.get(ENV_REDIS_HOST, "localhost"),
         port=int(os.environ.get(ENV_REDIS_PORT, "6379")),
@@ -658,21 +668,21 @@ def create_auth_provider(
     return provider_info.provider_type(**kwargs, **extra_kwargs)
 
 
-def _try_create_auth_provider(
-    provider_info: AuthProviderInfo, **extra_kwargs
-) -> AuthProvider:
+def _check_verifier_not_ambiguous() -> None:
     """
-    Normalizes constructor validation across FastMCP versions.
-
-    FastMCP v3 raises ``TypeError`` for missing required keyword-only arguments in
-    some auth providers, while earlier versions surfaced ``ValueError`` in the same
-    flow. The rest of this module expects provider construction failures caused by
-    incomplete configuration to be treated uniformly.
+    Raises ``AuthConfigError`` if both a JWT and an introspection Token Verifier are
+    configured. Only one can be used, and it is not clear which one is intended.
+    An empty value is taken as not configured.
     """
-    try:
-        return create_auth_provider(provider_info, **extra_kwargs)
-    except (TypeError, ValueError) as error:
-        raise ValueError("Invalid auth provider configuration.") from error
+    introspection_env = f"{_EXA_ENV_PREFIX}INTROSPECTION_URL"
+    if not os.environ.get(introspection_env):
+        return
+    for jwt_env in (f"{_EXA_ENV_PREFIX}JWKS_URI", f"{_EXA_ENV_PREFIX}PUBLIC_KEY"):
+        if os.environ.get(jwt_env):
+            raise AuthConfigError(
+                f"Both {jwt_env} and {introspection_env} are set. They select "
+                "different Token Verifiers. Remove one of them."
+            )
 
 
 def get_token_verifier(provider_name: str) -> tuple[TokenVerifier, str]:
@@ -681,7 +691,9 @@ def get_token_verifier(provider_name: str) -> tuple[TokenVerifier, str]:
     the requested Auth Provider itself, or a part of the requested Auth Provider.
     In the latter case, the function will create whatever Verifier it can create
     with the information given in the environment variables. Will raise ValueError
-    if it can create none.
+    if it can create none. If the requested Auth Provider is itself a Token
+    Verifier, the error raised by its constructor is not converted. Otherwise, will
+    raise AuthConfigError if more than one Verifier type is configured.
     Args:
         provider_name: requested Auth Provider.
     """
@@ -691,21 +703,48 @@ def get_token_verifier(provider_name: str) -> tuple[TokenVerifier, str]:
     verifier_map = _get_verifier_map()
     verifier_type = verifier_map.get(provider_name)
     if verifier_type is not None:
-        provider = _try_create_auth_provider(provider_map[provider_name])
+        provider = create_auth_provider(provider_map[provider_name])
         return provider, provider_name
 
     # If the requested provider is not a Token Verifier than create a Token Verifier
     # that sufficient parameters are provided for.
-    for ver_name, ver_type in verifier_map.items():
+    _check_verifier_not_ambiguous()
+    errors = []
+    for ver_name in verifier_map:
         try:
-            verifier = _try_create_auth_provider(provider_map[ver_name])
+            verifier = create_auth_provider(provider_map[ver_name])
             return verifier, ver_name
-        except ValueError:
-            pass
+        except (TypeError, ValueError) as error:
+            # A missing required parameter is a TypeError.
+            errors.append(f"{ver_name}: {error}")
     raise ValueError(
         "Insufficient parameters to create any of the supported "
-        f"Token Verifier types: {verifier_map.keys()}"
+        f"Token Verifier types. {'; '.join(errors)}"
     )
+
+
+def _create_selected_provider(provider_name: str) -> AuthProvider:
+    """
+    Creates the provider with the given name. See ``get_auth_provider``.
+    """
+    generic_provider_map = _get_generic_provider_map()
+    if provider_name in generic_provider_map:
+        verifier, verifier_name = get_token_verifier(provider_name)
+        if provider_name == verifier_name:
+            return verifier
+        return create_auth_provider(
+            generic_provider_map[provider_name], token_verifier=verifier
+        )
+    if provider_name.startswith("exa."):
+        raise ValueError(
+            f"Unknown generic provider. Valid names: {', '.join(generic_provider_map)}."
+        )
+    provider_type = _import_type(provider_name)
+    if not (
+        isinstance(provider_type, type) and issubclass(provider_type, AuthProvider)
+    ):
+        raise TypeError("The name is not an AuthProvider class.")
+    return create_auth_provider(_build_provider_info_from_type(provider_type))
 
 
 def get_auth_provider() -> AuthProvider | None:
@@ -721,33 +760,25 @@ def get_auth_provider() -> AuthProvider | None:
     prefixed with ``FASTMCP_SERVER_AUTH_<CLASSNAME>_``.  For the five previously
     hardcoded FastMCP built-ins the old v2 prefix names are also accepted.
 
-    Returns ``None`` if ``FASTMCP_SERVER_AUTH`` is unset, the named class cannot
-    be imported, or the provider cannot be constructed from the available env vars.
+    Returns ``None`` only if ``FASTMCP_SERVER_AUTH`` is unset or empty.
 
-    Raises ``AuthConfigError`` if an env var of the provider has an invalid value,
-    or is set under both its current and its legacy name, to different values.
+    Raises ``AuthConfigError`` if the named class cannot be imported, or the provider
+    cannot be constructed from the available env vars. The server must not run
+    without authentication when a provider has been selected.
     """
     provider_name = os.environ.get(ENV_PROVIDER_TYPE)
     if not provider_name:
         return None
 
-    generic_provider_map = _get_generic_provider_map()
-    if provider_name in generic_provider_map:
-        verifier, verifier_name = get_token_verifier(provider_name)
-        if provider_name == verifier_name:
-            return verifier
-        return create_auth_provider(
-            generic_provider_map[provider_name], token_verifier=verifier
-        )
-
-    provider_type = _import_type(provider_name)
-    if provider_type is None:
-        return None
-    provider_info = _build_provider_info_from_type(provider_type)
     try:
-        return _try_create_auth_provider(provider_info)
-    except ValueError:
-        return None
+        return _create_selected_provider(provider_name)
+    except AuthConfigError:
+        raise
+    except Exception as error:
+        raise AuthConfigError(
+            f"Cannot create the auth provider {provider_name}, selected in "
+            f"{ENV_PROVIDER_TYPE}. {type(error).__name__}: {error}"
+        ) from error
 
 
 def get_auth_kwargs() -> dict[str, AuthProvider]:
