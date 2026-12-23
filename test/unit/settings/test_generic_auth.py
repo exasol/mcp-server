@@ -395,6 +395,28 @@ def test_get_token_verifier_error(monkeypatch) -> None:
         get_token_verifier(provider_name)
 
 
+@pytest.mark.parametrize("jwt_param", ["JWKS_URI", "PUBLIC_KEY"])
+@pytest.mark.parametrize("provider_type", [RemoteAuthProvider, OAuthProxy])
+def test_get_token_verifier_ambiguous(monkeypatch, provider_type, jwt_param) -> None:
+    """The server doesn't choose between two configured Token Verifiers."""
+    monkeypatch.setenv(f"EXA_AUTH_{jwt_param}", "https://identity.example.com/jwks")
+    for key, value in _Introspection_params.items():
+        monkeypatch.setenv(exa_parameter_env_name(AuthParameter(key)), value)
+    provider_name = exa_provider_name(provider_type)
+    with pytest.raises(AuthConfigError, match=jwt_param) as exc_info:
+        get_token_verifier(provider_name)
+    assert "EXA_AUTH_INTROSPECTION_URL" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("verifier_type", [JWTVerifier, IntrospectionTokenVerifier])
+def test_get_token_verifier_explicit_not_ambiguous(monkeypatch, verifier_type) -> None:
+    """A directly selected Token Verifier ignores the parameters of the other one."""
+    for key, value in _join_params(_Introspection_params, _JWT_params).items():
+        monkeypatch.setenv(exa_parameter_env_name(AuthParameter(key)), value)
+    verifier, _ = get_token_verifier(exa_provider_name(verifier_type))
+    assert isinstance(verifier, verifier_type)
+
+
 def test_get_auth_provider_none() -> None:
     """
     The test verifiers that get_auth_provider can be called safely without
@@ -424,9 +446,131 @@ def test_get_auth_provider(monkeypatch, provider_type, params, tmp_path) -> None
     assert isinstance(provider, provider_type)
 
 
-def test_get_auth_provider_error(monkeypatch) -> None:
-    monkeypatch.setenv(ENV_PROVIDER_TYPE, "exa.non_existent_provider")
+@pytest.mark.parametrize(
+    ["provider_name", "provider_type", "params"],
+    [
+        (
+            "exa.fastmcp.server.auth.providers.jwt.JWTVerifier",
+            JWTVerifier,
+            _JWT_params,
+        ),
+        (
+            "exa.fastmcp.server.auth.providers.introspection.IntrospectionTokenVerifier",
+            IntrospectionTokenVerifier,
+            _Introspection_params,
+        ),
+        (
+            "exa.fastmcp.server.auth.auth.RemoteAuthProvider",
+            RemoteAuthProvider,
+            _join_params(_RemoteAuth_params, _JWT_params),
+        ),
+        (
+            "exa.fastmcp.server.auth.oauth_proxy.OAuthProxy",
+            OAuthProxy,
+            _join_params(_OAuthProxy_params, _JWT_params),
+        ),
+        (
+            "exa.fastmcp.server.auth.oauth_proxy.proxy.OAuthProxy",
+            OAuthProxy,
+            _join_params(_OAuthProxy_params, _JWT_params),
+        ),
+    ],
+    ids=["JWT", "Introspection", "RemoteAuth", "OAuthProxy", "OAuthProxy-proxy"],
+)
+def test_get_auth_provider_literal_names(
+    monkeypatch, tmp_path, provider_name, provider_type, params
+) -> None:
+    """
+    The names in use, e.g. the documented ones, are accepted. They are deliberately not
+    built with exa_provider_name, which follows the class if FastMCP moves it.
+    """
+    monkeypatch.setenv(ENV_PROVIDER_TYPE, provider_name)
+    monkeypatch.setattr(oauth_proxy_module.settings, "home", tmp_path)
+    for key, value in params.items():
+        monkeypatch.setenv(exa_parameter_env_name(AuthParameter(key)), value)
+    provider = get_auth_provider()
+    assert isinstance(provider, provider_type)
+
+
+def test_get_auth_provider_empty(monkeypatch) -> None:
+    monkeypatch.setenv(ENV_PROVIDER_TYPE, "")
     assert get_auth_provider() is None
+
+
+_GOOGLE_PROVIDER = "fastmcp.server.auth.providers.google.GoogleProvider"
+_GOOGLE_PARAMS = {
+    "FASTMCP_SERVER_AUTH_GOOGLEPROVIDER_CLIENT_ID": "client",
+    "FASTMCP_SERVER_AUTH_GOOGLEPROVIDER_CLIENT_SECRET": "secret",
+    "FASTMCP_SERVER_AUTH_GOOGLEPROVIDER_BASE_URL": "https://server.example.com",
+}
+
+
+@pytest.mark.parametrize(
+    ["provider_name", "env", "cause_type", "cause_text"],
+    [
+        ("GoogleProvider", {}, ImportError, "full module path"),
+        ("no_such_module.Provider", {}, ImportError, "no_such_module"),
+        (f"{_GOOGLE_PROVIDER}x", {}, AttributeError, "GoogleProviderx"),
+        ("fastmcp.server.auth.providers.google", {}, TypeError, "not an AuthProvider"),
+        ("builtins.dict", {}, TypeError, "not an AuthProvider"),
+        (
+            "exa.fastmcp.server.auth.OAuthProxy",
+            {},
+            ValueError,
+            exa_provider_name(OAuthProxy),
+        ),
+        (_GOOGLE_PROVIDER, {}, TypeError, "client_id"),
+        (
+            _GOOGLE_PROVIDER,
+            {**_GOOGLE_PARAMS, ENV_STORAGE_BACKEND: "unknown"},
+            ValueError,
+            "Unknown storage backend",
+        ),
+        (exa_provider_name(JWTVerifier), {}, ValueError, "jwks_uri"),
+        (
+            exa_provider_name(IntrospectionTokenVerifier),
+            {},
+            TypeError,
+            "introspection_url",
+        ),
+        (exa_provider_name(RemoteAuthProvider), {}, ValueError, "jwks_uri"),
+        (
+            exa_provider_name(RemoteAuthProvider),
+            {"EXA_AUTH_JWKS_URI": "https://identity.example.com/jwks"},
+            TypeError,
+            "authorization_servers",
+        ),
+    ],
+    ids=[
+        "no-module-path",
+        "bad-module",
+        "bad-class",
+        "module-instead-of-class",
+        "not-a-provider",
+        "unknown-generic",
+        "missing-params",
+        "bad-storage",
+        "jwt-missing-params",
+        "introspection-missing-params",
+        "remote-missing-verifier",
+        "remote-missing-params",
+    ],
+)
+def test_get_auth_provider_error(
+    monkeypatch, provider_name, env, cause_type, cause_text
+) -> None:
+    """
+    If the selected provider cannot be created the startup fails, rather than leaving
+    the server without auth. The error names the provider and the cause.
+    """
+    monkeypatch.setenv(ENV_PROVIDER_TYPE, provider_name)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    with pytest.raises(AuthConfigError) as exc_info:
+        get_auth_provider()
+    assert provider_name in str(exc_info.value)
+    assert cause_text in str(exc_info.value)
+    assert isinstance(exc_info.value.__cause__, cause_type)
 
 
 @pytest.fixture
@@ -757,16 +901,17 @@ def test__import_type_success() -> None:
 
 
 @pytest.mark.parametrize(
-    "name",
+    ["name", "error_type"],
     [
-        "no_dot_here",
-        "non_existent_module.SomeClass",
-        "fastmcp.server.auth.providers.google.NonExistentClass",
+        ("no_dot_here", ImportError),
+        ("non_existent_module.SomeClass", ImportError),
+        ("fastmcp.server.auth.providers.google.NonExistentClass", AttributeError),
     ],
     ids=["no_dot", "bad_module", "bad_class"],
 )
-def test__import_type_failure(name) -> None:
-    assert _import_type(name) is None
+def test__import_type_failure(name, error_type) -> None:
+    with pytest.raises(error_type):
+        _import_type(name)
 
 
 # ---------------------------------------------------------------------------
@@ -1278,6 +1423,20 @@ def test_create_client_storage_redis_url(monkeypatch) -> None:
         create_client_storage()
 
     mock_store.assert_called_once_with(url="redis://redis.example.com:6379/1")
+
+
+def test_create_client_storage_redis_invalid_url(monkeypatch) -> None:
+    """The parser's error, which may quote the password, is not shown."""
+    monkeypatch.setenv(ENV_STORAGE_BACKEND, "redis")
+    monkeypatch.setenv(ENV_REDIS_URL, "redis://:my-secret/pw@redis.example.com")
+    mock_store, modules = _mock_redis_module()
+    mock_store.side_effect = ValueError("Port could not be cast: 'my-secret'")
+    with patch.dict("sys.modules", modules):
+        with pytest.raises(AuthConfigError, match=ENV_REDIS_URL) as exc_info:
+            create_client_storage()
+    assert "my-secret" not in str(exc_info.value)
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__suppress_context__
 
 
 def test_create_client_storage_redis_host_port(monkeypatch) -> None:
