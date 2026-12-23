@@ -464,6 +464,16 @@ def get_connection_factory(
     return connection_factory
 
 
+def _get_bucketfs_verify(env: dict[str, Any]) -> bool | str:
+    """
+    Returns the `verify` argument for the On-Prem BucketFS: either a boolean or
+    the path to the trusted CA, in the format of the `requests` library.
+    """
+    if optional_bool_from_env(env, ENV_SSL_CERT_VALIDATION) is False:
+        return False
+    return env.get(ENV_SSL_TRUSTED_CA) or True
+
+
 def get_bucketfs_location(env: dict[str, Any]) -> bfs.path.PathLike:
     """
     If sufficient configuration parameters are provided, opens a BucketFS connection
@@ -480,6 +490,8 @@ def get_bucketfs_location(env: dict[str, Any]) -> bfs.path.PathLike:
     kwargs = {k.split("|")[0]: v for k, v in kwargs.items()}
     if saas_env_complete(env):
         kwargs["backend"] = "saas"
+        # The SaaS backend doesn't support custom certificate verification.
+        kwargs.pop("verify", None)
         kwargs["url"] = env.get(ENV_SAAS_HOST) or DEFAULT_SAAS_HOST
         if not env.get(ENV_SAAS_PAT):
             raise ValueError(
@@ -496,7 +508,6 @@ def get_bucketfs_location(env: dict[str, Any]) -> bfs.path.PathLike:
             )
     else:
         kwargs["backend"] = "onprem"
-    if "verify" in kwargs:
-        kwargs["verify"] = str_to_bool(kwargs["verify"])
+        kwargs["verify"] = _get_bucketfs_verify(env)
 
     return bfs.path.build_path(**kwargs)

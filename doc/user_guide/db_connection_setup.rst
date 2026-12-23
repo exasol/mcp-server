@@ -202,7 +202,8 @@ specified. These options are applicable to all connection modes described above.
 |                                            | Can be set to false for testing purpose, but never in production.   |
 +--------------------------------------------+---------------------------------------------------------------------+
 | EXA_SSL_TRUSTED_CA                         | Custom path to a directory with Certification Authority (CA)        |
-|                                            | certificates, or a single CA file.                                  |
+|                                            | certificates, or a single CA file. The directory must be processed  |
+|                                            | with "openssl rehash" (or "c_rehash").                              |
 +--------------------------------------------+---------------------------------------------------------------------+
 | EXA_SSL_CLIENT_CERT                        | Custom path to the own certificate file in PEM format.              |
 +--------------------------------------------+---------------------------------------------------------------------+

@@ -934,6 +934,9 @@ def test_log_connection(mock_http_headers, mock_access_token, tmp_path) -> None:
                 ENV_SAAS_PAT: "my_saas_pat",
                 ENV_SAAS_DATABASE_ID: "my_saas_db_id",
                 ENV_BUCKETFS_PATH: "my_path_in_bucket",
+                # The SSL options are not applicable to the SaaS BucketFS.
+                ENV_SSL_CERT_VALIDATION: "yes",
+                ENV_SSL_TRUSTED_CA: "my_ca.pem",
             },
             {
                 "backend": "saas",
@@ -950,6 +953,37 @@ def test_log_connection(mock_http_headers, mock_access_token, tmp_path) -> None:
 def test_get_bucketfs_location(mock_infer_path, env, expected_kwargs) -> None:
     get_bucketfs_location(env)
     mock_infer_path.assert_called_with(**expected_kwargs)
+
+
+@pytest.mark.parametrize(
+    ["ssl_env", "expected_verify"],
+    [
+        ({}, True),
+        ({ENV_SSL_CERT_VALIDATION: ""}, True),
+        ({ENV_SSL_CERT_VALIDATION: "false"}, False),
+        ({ENV_SSL_TRUSTED_CA: ""}, True),
+        ({ENV_SSL_TRUSTED_CA: "my_ca.pem"}, "my_ca.pem"),
+        ({ENV_SSL_CERT_VALIDATION: "", ENV_SSL_TRUSTED_CA: "my_ca.pem"}, "my_ca.pem"),
+        (
+            {ENV_SSL_CERT_VALIDATION: "yes", ENV_SSL_TRUSTED_CA: "my_ca.pem"},
+            "my_ca.pem",
+        ),
+        ({ENV_SSL_CERT_VALIDATION: "no", ENV_SSL_TRUSTED_CA: "my_ca.pem"}, False),
+    ],
+)
+@patch("exasol.bucketfs.path.build_path")
+def test_get_bucketfs_location_verify(
+    mock_build_path, ssl_env, expected_verify
+) -> None:
+    get_bucketfs_location(
+        {
+            ENV_BUCKETFS_URL: "https://my_bfs_host:4321",
+            ENV_BUCKETFS_USER: "me",
+            ENV_BUCKETFS_PASSWORD: "my_password",
+            **ssl_env,
+        }
+    )
+    assert mock_build_path.call_args.kwargs["verify"] == expected_verify
 
 
 @pytest.mark.parametrize("host_env", [{}, {ENV_SAAS_HOST: ""}], ids=["unset", "empty"])

@@ -32,6 +32,12 @@ The BucketFS tools only have access to the files and directories under the base
 directory. All paths passed to the tools are relative to the base directory. The tools
 reject absolute paths and paths that use `..` to point outside the base directory.
 
+For an HTTPS URL, the server certificate is verified according to
+`EXA_SSL_CERT_VALIDATION` and `EXA_SSL_TRUSTED_CA`, the same variables that are used for
+the database connection (see "SSL Options" in :doc:`db_connection_setup`). If
+`EXA_SSL_TRUSTED_CA` is set, only the CA certificates it points to are trusted. The other
+SSL options do not apply to BucketFS.
+
 SaaS configuration
 ------------------
 
